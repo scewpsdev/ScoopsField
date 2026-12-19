@@ -5,6 +5,34 @@
 #include "math/Vector.h"
 
 
+/*
+* [ ] textures
+* [ ] immersive sitting
+* [ ] test level
+*     [ ] geometry
+*         [ ] vertical cliffs and platforms (sekiro style)
+*         [ ] cave with beach side and cliff side
+*         [ ] you start on beach side
+*         [ ] beach side leads to starting caves
+*         [ ] ocean noises
+*         [ ] castle high above you
+*         [ ] vertical shortcuts
+*     [ ] starting items
+*         [ ] rusty sword
+*         [ ] battered shield
+*         [ ] leather armor
+*         [ ] healing item
+*         [ ] shortbow
+*         [ ] simple spell
+*     [ ] simple enemies
+*         [ ] zombie
+*         [ ] jumping enemy
+*         [ ] flying enemy
+*     [ ] npc that drops lore (draw from ivory keep dialogue)
+*     [ ] another traveller with heavy gear and other burdens
+*/
+
+
 #define ROUND_START_DELAY 500.0f
 #define GAME_OVER_DELAY 5.0f
 
@@ -386,15 +414,16 @@ void GameUpdate()
 	game->cameraFov = cameraZoom ? 30.0f : 90.0f;
 	game->projection = mat4::Perspective(game->cameraFov * Deg2Rad, app->width / (float)app->height, game->cameraNear);
 	game->view = mat4::Rotate(game->cameraRotation.conjugated()) * mat4::Translate(-game->cameraPosition);
-	game->pv = game->projection * game->view;
-	GetFrustumPlanes(game->pv, game->frustumPlanes);
+	//game->pv = game->projection * game->view;
+	//GetFrustumPlanes(game->pv, game->frustumPlanes);
 
 	// TODO discard fragments in front of reflection probe volume
 
 	if (GetKeyDown(SDL_SCANCODE_R) || game->player.position.y < -200)
 	{
-		ResetGame(true, true);
-
+		ResetGame(true, false);
+		CompileResources();
+		ResetGame(false, true);
 	}
 
 	if (GetKeyDown(SDL_SCANCODE_F9))
@@ -405,6 +434,14 @@ void GameUpdate()
 
 void GameRender()
 {
+	vec3 sunDirection = quat::FromAxisAngle(vec3(0, 1, 3).normalized(), -(gameTime + 50) * 0.02f) * vec3(1, 0, 0);
+
+	mat4 pv = game->projection * game->view;
+	vec4 frustumPlanes[6];
+	GetFrustumPlanes(pv, frustumPlanes);
+
+	RendererBegin(&game->renderer, game->cameraPosition, game->cameraRotation, game->cameraNear, game->cameraFov, app->width / (float)app->height, game->projection, game->view, pv, frustumPlanes, sunDirection);
+
 	mat4 guiPV = mat4::Orthographic(0, (float)app->width, 0, (float)app->height, -1, 1);
 	BeginSpriteRenderer(&game->guiRenderer, guiPV);
 	BeginSpriteRenderer(&game->textRenderer, guiPV);
@@ -481,7 +518,7 @@ void GameShowFrame(SDL_GPUCommandBuffer* cmdBuffer)
 	//sunDirection = vec3(-1, -0.025f, 0).normalized();
 	//sunDirection = vec3(0.5f, -1, -1).normalized();
 
-	RendererShow(&game->renderer, game->cameraPosition, game->cameraRotation, game->cameraNear, game->cameraFov, app->width / (float)app->height, game->projection, game->view, game->pv, game->frustumPlanes, sunDirection, swapchain, cmdBuffer);
+	RendererShow(&game->renderer, swapchain, cmdBuffer);
 
 	//DrawText(&game->textRenderer, 100, 100, "abcdefABCDEF", 12, game->font, 0xFFFF77FF);
 

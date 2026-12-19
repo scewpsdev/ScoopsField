@@ -45,6 +45,7 @@ struct MeshDrawData
 	IndexBuffer* indexBuffer;
 
 	int vertexCount, indexCount, instanceCount;
+	int vertexOffset, indexOffset, instanceOffset;
 
 	AABB boundingBox;
 	Sphere boundingSphere;
@@ -52,12 +53,17 @@ struct MeshDrawData
 	vec4 uniformData[4];
 	int uniformDataSize;
 
+	vec4 vertexUniformData;
+	int vertexUniformDataSize;
+
 	Texture* textures[MAX_MATERIAL_TEXTURES];
 	TextureSampler samplers[MAX_MATERIAL_TEXTURES];
+	bool vertexSampler[MAX_MATERIAL_TEXTURES];
 	int numTextures;
 
 	SkeletonState* skeleton;
 	GraphicsPipeline* shader;
+	GraphicsPipeline* shadowShader;
 	mat4 transform;
 
 	uint32_t flags;
@@ -97,7 +103,14 @@ struct Renderer
 {
 	int width, height;
 
+	vec3 cameraPosition;
+	quat cameraRotation;
+	float near, fov, aspect;
+	mat4 projection, view, pv;
+	mat4 projectionInv, viewInv, pvInv;
 	mat4 lastProjection, lastView;
+	vec4 frustumPlanes[6];
+	vec3 sunDirection;
 
 	RenderTarget* gbuffer;
 	RenderTarget* hdrTarget;
@@ -130,6 +143,7 @@ struct Renderer
 
 	RenderTarget* cubemapGbuffers[6];
 	RenderTarget* reflectionProbeShadowMap;
+	RenderTarget* reflectionProbeTarget;
 
 	SDL_GPUTexture* luminanceDownsampleBuffer;
 	Shader* hdrToLuminanceShader;
@@ -144,8 +158,10 @@ struct Renderer
 	Shader* ssaoShader;
 	Shader* ssaoBlurShader;
 	Shader* ssaoCompositeShader;
+	Shader* fogShader;
 	GraphicsPipeline* depthDownsamplePipeline;
 	GraphicsPipeline* ssaoCompositePipeline;
+	GraphicsPipeline* fogPipeline;
 
 #define BLOOM_STEPS 16
 	int bloomStepCount;
@@ -166,6 +182,7 @@ struct Renderer
 	Shader* reflectionProbeShader;
 	Shader* deferredDiffuseShader;
 	Shader* shConvoluteShader;
+	Shader* specularConvoluteShader;
 	Shader* tonemappingShader;
 
 	GraphicsPipeline* geometryPipeline;
@@ -220,6 +237,7 @@ struct Renderer
 	List<ReflectionProbeDrawData, MAX_REFLECTION_PROBES> reflectionProbes;
 	List<ReflectionProbe*, MAX_REFLECTION_PROBES> reflectionProbeUpdates;
 
+	Texture* brdfLUT;
 	Texture* blueNoise;
 	//Texture* environmentMap;
 
@@ -231,16 +249,20 @@ void RenderMesh(Renderer* renderer,
 	VertexBuffer* vertexBuffers[], int numVertexBuffers,
 	IndexBuffer* indexBuffer,
 	int vertexCount, int instanceCount,
+	int vertexOffset, int indexOffset, int instanceOffset,
 	AABB boundingBox, Sphere boundingSphere,
 	vec4 uniformData[4], int uniformDataSize,
-	Texture* textures[], TextureSampler samplers[], int numTextures,
-	GraphicsPipeline* shader,
+	vec4 vertexUniformData, int vertexUniformDataSize,
+	Texture* textures[], TextureSampler samplers[], bool vertexSampler[], int numTextures,
+	GraphicsPipeline* shader, GraphicsPipeline* shadowShader,
 	mat4 transform,
 	uint32_t flags);
 
 void RenderModel(Renderer* renderer, Model* model, mat4 transform, bool isStatic = false);
 void RenderModel(Renderer* renderer, Model* model, AnimationState* animation, mat4 transform, bool isStatic = false);
-void RenderModel(Renderer* renderer, Model* model, GraphicsPipeline* shader, AnimationState* animation, mat4 transform, bool isStatic = false);
+void RenderModel(Renderer* renderer, Model* model, GraphicsPipeline* shader, AnimationState* animation, mat4 transform, bool isStatic = false, uint32_t extraFlags = 0);
+void RenderModel(Renderer* renderer, Model* model, GraphicsPipeline* shader, GraphicsPipeline* shadowShader, AnimationState* animation, mat4 transform, bool isStatic, uint32_t extraFlags);
+void RenderInstancedModel(Renderer* renderer, Model* model, GraphicsPipeline* shader, GraphicsPipeline* shadowShader, Material* material, VertexBuffer* instanceBuffer, int instanceCount, mat4 transform);
 void RenderLight(Renderer* renderer, vec3 position, vec3 color);
 void RenderReflectionProbe(Renderer* renderer, ReflectionProbe* probe);
 void UpdateReflectionProbe(Renderer* renderer, ReflectionProbe* probe);

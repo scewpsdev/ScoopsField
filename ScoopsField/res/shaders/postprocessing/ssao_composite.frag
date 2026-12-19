@@ -10,5 +10,6 @@ layout(set = 2, binding = 0) uniform sampler2D s_texture;
 void main()
 {
     float ao = texture(s_texture, v_texcoord).r;
+    ao *= ao;
     out_color = vec4(ao, ao, ao, 1);
 }

@@ -385,6 +385,16 @@ static GraphicsPipeline* CreateSSAOCompositePipeline(Renderer* renderer)
 	return CreateGraphicsPipeline(&pipelineInfo);
 }
 
+static GraphicsPipeline* CreateFogPipeline(Renderer* renderer)
+{
+	SDL_GPUTextureFormat targetFormat = SDL_GPU_TEXTUREFORMAT_R11G11B10_UFLOAT;
+	GraphicsPipelineInfo pipelineInfo = CreateGraphicsPipelineInfo(SDL_GPU_PRIMITIVETYPE_TRIANGLELIST, SDL_GPU_CULLMODE_BACK, renderer->fogShader, 1, &targetFormat, false, SDL_GPU_TEXTUREFORMAT_INVALID, 1, &renderer->screenQuad.vertexBuffer->layout);
+	CreateBlendStateAlpha(&pipelineInfo.colorTargets[0].blend_state);
+	pipelineInfo.depthTest = false;
+	pipelineInfo.depthWrite = false;
+	return CreateGraphicsPipeline(&pipelineInfo);
+}
+
 static GraphicsPipeline* CreateTonemappingPipeline(Renderer* renderer)
 {
 	GraphicsPipelineInfo pipelineInfo = CreateGraphicsPipelineInfo(SDL_GPU_PRIMITIVETYPE_TRIANGLELIST, SDL_GPU_CULLMODE_BACK, renderer->tonemappingShader, nullptr, 1, &renderer->screenQuad.vertexBuffer->layout);
@@ -537,7 +547,7 @@ static float CalculateLightRadius(vec3 color)
 	return maxDistance;
 }
 
-static int GetFurthestLight(float distances[4])
+static int GetFurthestDistance(float distances[4])
 {
 	float distance = distances[0];
 	int result = 0;
@@ -552,7 +562,7 @@ static int GetFurthestLight(float distances[4])
 	return result;
 }
 
-static void GetClosestPointLightData(Renderer* renderer, vec3 position, vec4* lightPositions, vec4* lightColors, float* lightCount)
+static void GetClosestPointLights(Renderer* renderer, vec3 position, vec4* lightPositions, vec4* lightColors, int* lightCount)
 {
 	float distances[4] = { INFINITY, INFINITY, INFINITY, INFINITY };
 	int furthestLight = 0;
@@ -565,18 +575,48 @@ static void GetClosestPointLightData(Renderer* renderer, vec3 position, vec4* li
 			distances[furthestLight] = effectiveDistance;
 			lightPositions[furthestLight].xyz = renderer->pointLights[i].position;
 			lightColors[furthestLight].rgb = renderer->pointLights[i].color;
-			furthestLight = GetFurthestLight(distances);
+			furthestLight = GetFurthestDistance(distances);
 		}
 	}
 
-	int numLights;
-	for (numLights = 0; numLights < 4; numLights++)
+	for (*lightCount = 0; *lightCount < 4; (*lightCount)++)
 	{
-		if (distances[numLights] == INFINITY)
+		if (distances[*lightCount] == INFINITY)
 			break;
 	}
+}
 
-	*lightCount = (float)numLights;
+static void GetClosestReflectionProbes(Renderer* renderer, vec3 position, ReflectionProbe* ignore, ReflectionProbe** probes, int* probeCount)
+{
+	float distances[4] = { INFINITY, INFINITY, INFINITY, INFINITY };
+	int furthestProbe = 0;
+	for (int i = 0; i < renderer->reflectionProbes.size; i++)
+	{
+		vec3 toProbe = renderer->reflectionProbes[i].probe->position - position;
+		float effectiveDistance = toProbe.length() - renderer->reflectionProbes[i].probe->size.length();
+		if (effectiveDistance < distances[furthestProbe] && renderer->reflectionProbes[i].probe != ignore)
+		{
+			distances[furthestProbe] = effectiveDistance;
+			probes[furthestProbe] = renderer->reflectionProbes[i].probe;
+			furthestProbe = GetFurthestDistance(distances);
+		}
+	}
+
+	for (*probeCount = 0; *probeCount < 4; (*probeCount)++)
+	{
+		if (distances[*probeCount] == INFINITY)
+			break;
+	}
+}
+
+static bool IsInstanced(MeshDrawData* mesh)
+{
+	for (int i = 0; i < mesh->numVertexBuffers; i++)
+	{
+		if (mesh->vertexBuffers[i]->layout.perInstance)
+			return true;
+	}
+	return false;
 }
 
 static SDL_GPUTexture* GetClosestEnvironment(Renderer* renderer)
@@ -620,6 +660,17 @@ void InitRenderer(Renderer* renderer, int width, int height, SDL_GPUCommandBuffe
 	for (int i = 0; i < 6; i++)
 		renderer->cubemapGbuffers[i] = CreateGBuffer(REFLECTION_PROBE_RESOLUTION, REFLECTION_PROBE_RESOLUTION);
 	renderer->reflectionProbeShadowMap = CreateShadowMap(256);
+
+	{
+		ColorAttachmentInfo targetInfo = {};
+		targetInfo.format = SDL_GPU_TEXTUREFORMAT_R11G11B10_UFLOAT;
+		targetInfo.loadOp = SDL_GPU_LOADOP_CLEAR;
+		targetInfo.storeOp = SDL_GPU_STOREOP_STORE;
+		targetInfo.clearColor = { 0, 0, 0, 0 };
+		targetInfo.mips = true;
+
+		renderer->reflectionProbeTarget = CreateRenderTarget(REFLECTION_PROBE_RESOLUTION, REFLECTION_PROBE_RESOLUTION, SDL_GPU_TEXTURETYPE_CUBE, 1, &targetInfo, nullptr);
+	}
 
 	{
 		ColorAttachmentInfo hdrTargetInfo = {};
@@ -715,6 +766,7 @@ void InitRenderer(Renderer* renderer, int width, int height, SDL_GPUCommandBuffe
 	renderer->reflectionProbeShader = LoadGraphicsShader("res/shaders/lighting/reflection_probe.vert.bin", "res/shaders/lighting/reflection_probe.frag.bin");
 	renderer->deferredDiffuseShader = LoadGraphicsShader("res/shaders/screenquad.vert.bin", "res/shaders/lighting/deferred_diffuse.frag.bin");
 	renderer->shConvoluteShader = LoadComputeShader("res/shaders/lighting/sh_convolute.comp.bin");
+	renderer->specularConvoluteShader = LoadComputeShader("res/shaders/lighting/specular_convolute.comp.bin");
 	renderer->skyShader = LoadGraphicsShader("res/shaders/screenquad.vert.bin", "res/shaders/sky/sky.frag.bin");
 	renderer->skyUpsampleShader = LoadGraphicsShader("res/shaders/screenquad.vert.bin", "res/shaders/sky/sky_upsample.frag.bin");
 	renderer->skyCubeShader = LoadGraphicsShader("res/shaders/screenquad.vert.bin", "res/shaders/sky/sky_cube.frag.bin");
@@ -728,6 +780,7 @@ void InitRenderer(Renderer* renderer, int width, int height, SDL_GPUCommandBuffe
 	renderer->ssaoShader = LoadComputeShader("res/shaders/postprocessing/ssao.comp.bin");
 	renderer->ssaoBlurShader = LoadComputeShader("res/shaders/postprocessing/ssao_blur.comp.bin");
 	renderer->ssaoCompositeShader = LoadGraphicsShader("res/shaders/screenquad.vert.bin", "res/shaders/postprocessing/ssao_composite.frag.bin");
+	renderer->fogShader = LoadGraphicsShader("res/shaders/screenquad.vert.bin", "res/shaders/postprocessing/fog.frag.bin");
 	renderer->bloomDownsampleShader = LoadComputeShader("res/shaders/postprocessing/bloom_downsample.comp.bin");
 	renderer->bloomUpsampleShader = LoadComputeShader("res/shaders/postprocessing/bloom_upsample.comp.bin");
 	renderer->hdrToLuminanceShader = LoadComputeShader("res/shaders/postprocessing/hdr2luminance64.comp.bin");
@@ -754,6 +807,7 @@ void InitRenderer(Renderer* renderer, int width, int height, SDL_GPUCommandBuffe
 	renderer->skyUpsamplePipeline = CreateSkyUpsamplePipeline(renderer);
 	renderer->skyCubePipeline = CreateSkyCubePipeline(renderer);
 	renderer->ssaoCompositePipeline = CreateSSAOCompositePipeline(renderer);
+	renderer->fogPipeline = CreateFogPipeline(renderer);
 	renderer->tonemappingPipeline = CreateTonemappingPipeline(renderer);
 
 	SDL_GPUSamplerCreateInfo samplerInfo = {};
@@ -820,6 +874,7 @@ void InitRenderer(Renderer* renderer, int width, int height, SDL_GPUCommandBuffe
 	emptyTextureInfo.sample_count = SDL_GPU_SAMPLECOUNT_1;
 	renderer->emptyTexture = SDL_CreateGPUTexture(device, &emptyTextureInfo);
 
+	renderer->brdfLUT = LoadTexture("res/textures/brdf.png.bin", cmdBuffer);
 	renderer->blueNoise = LoadTexture("res/textures/bluenoise.png.bin", cmdBuffer);
 
 	//renderer->noiseTexture = LoadTexture("res/textures/noise.png.bin", cmdBuffer);
@@ -946,14 +1001,33 @@ void ResizeRenderer(Renderer* renderer, int width, int height)
 	CreateBloomTargets(renderer, width / 2, height / 2);
 }
 
+void RendererBegin(Renderer* renderer, vec3 cameraPosition, quat cameraRotation, float near, float fov, float aspect, mat4 projection, mat4 view, mat4 pv, vec4 frustumPlanes[6], vec3 sunDirection)
+{
+	renderer->cameraPosition = cameraPosition;
+	renderer->cameraRotation = cameraRotation;
+	renderer->near = near;
+	renderer->fov = fov;
+	renderer->aspect = aspect;
+	renderer->projection = projection;
+	renderer->view = view;
+	renderer->pv = pv;
+	renderer->projectionInv = projection.inverted();
+	renderer->viewInv = view.inverted();
+	renderer->pvInv = pv.inverted();
+	SDL_memcpy(renderer->frustumPlanes, frustumPlanes, sizeof(renderer->frustumPlanes));
+	renderer->sunDirection = sunDirection;
+}
+
 void RenderMesh(Renderer* renderer,
 	VertexBuffer* vertexBuffers[], int numVertexBuffers,
 	IndexBuffer* indexBuffer,
 	int vertexCount, int instanceCount,
+	int vertexOffset, int indexOffset, int instanceOffset,
 	AABB boundingBox, Sphere boundingSphere,
-	vec4 uniformData[], int uniformDataSize,
-	Texture* textures[], TextureSampler samplers[], int numTextures,
-	GraphicsPipeline* shader,
+	vec4 uniformData[4], int uniformDataSize,
+	vec4 vertexUniformData, int vertexUniformDataSize,
+	Texture* textures[], TextureSampler samplers[], bool vertexSampler[], int numTextures,
+	GraphicsPipeline* shader, GraphicsPipeline* shadowShader,
 	mat4 transform,
 	uint32_t flags)
 {
@@ -963,11 +1037,18 @@ void RenderMesh(Renderer* renderer,
 	SDL_assert(numVertexBuffers <= 16);
 	SDL_memcpy(data.vertexBuffers, vertexBuffers, numVertexBuffers * sizeof(VertexBuffer*));
 
+	for (int i = 0; i < shader->pipelineInfo.numAttributes; i++)
+		SDL_assert((int)shader->pipelineInfo.attributes[i].buffer_slot < numVertexBuffers);
+
 	data.indexBuffer = indexBuffer;
 
 	data.vertexCount = vertexCount;
 	data.indexCount = indexBuffer ? indexBuffer->numIndices : 0;
 	data.instanceCount = instanceCount;
+
+	data.vertexOffset = vertexOffset;
+	data.indexOffset = indexOffset;
+	data.instanceOffset = instanceOffset;
 
 	data.boundingBox = boundingBox;
 	data.boundingSphere = boundingSphere;
@@ -976,13 +1057,20 @@ void RenderMesh(Renderer* renderer,
 	SDL_memcpy(data.uniformData, uniformData, uniformDataSize);
 	data.uniformDataSize = uniformDataSize;
 
+	SDL_assert(vertexUniformDataSize <= sizeof(vec4));
+	SDL_memcpy(&data.vertexUniformData, &vertexUniformData, vertexUniformDataSize);
+	data.vertexUniformDataSize = vertexUniformDataSize;
+
 	SDL_assert(numTextures <= MAX_MATERIAL_TEXTURES);
 	SDL_memcpy(data.textures, textures, numTextures * sizeof(textures[0]));
 	SDL_memcpy(data.samplers, samplers, numTextures * sizeof(samplers[0]));
+	if (vertexSampler)
+		SDL_memcpy(data.vertexSampler, vertexSampler, numTextures * sizeof(vertexSampler[0]));
 	data.numTextures = numTextures;
 
 	data.transform = transform;
 	data.shader = shader;
+	data.shadowShader = shadowShader;
 
 	data.flags = flags;
 
@@ -997,34 +1085,42 @@ void RenderMesh(Renderer* renderer,
 	}
 }
 
-static void RenderMesh(Renderer* renderer, Mesh* mesh, Material* material, GraphicsPipeline* shader, SkeletonState* skeleton, mat4 transform, uint32_t flags)
+static void RenderMesh(Renderer* renderer, Mesh* mesh, Material* material, GraphicsPipeline* shader, GraphicsPipeline* shadowShader, VertexBuffer* instanceBuffer, int instanceCount, SkeletonState* skeleton, mat4 transform, uint32_t flags)
 {
 	MeshDrawData data = {};
 
 	if (skeleton)
 	{
-		data.numVertexBuffers = NUM_ANIMATED_MESH_BUFFER_LAYOUTS;
-		data.vertexBuffers[0] = mesh->positionBuffer;
-		data.vertexBuffers[1] = mesh->normalBuffer;
-		data.vertexBuffers[2] = mesh->weightsBuffer;
-		data.vertexBuffers[3] = mesh->texcoordBuffer;
+		data.vertexBuffers[data.numVertexBuffers++] = mesh->positionBuffer;
+		data.vertexBuffers[data.numVertexBuffers++] = mesh->normalBuffer;
+		data.vertexBuffers[data.numVertexBuffers++] = mesh->weightsBuffer;
+		if (mesh->texcoordBuffer)
+			data.vertexBuffers[data.numVertexBuffers++] = mesh->texcoordBuffer;
 	}
 	else
 	{
-		data.numVertexBuffers = NUM_MESH_BUFFER_LAYOUTS;
-		data.vertexBuffers[0] = mesh->positionBuffer;
-		data.vertexBuffers[1] = mesh->normalBuffer;
-		data.vertexBuffers[2] = mesh->texcoordBuffer;
+		data.vertexBuffers[data.numVertexBuffers++] = mesh->positionBuffer;
+		data.vertexBuffers[data.numVertexBuffers++] = mesh->normalBuffer;
+		if (mesh->texcoordBuffer)
+			data.vertexBuffers[data.numVertexBuffers++] = mesh->texcoordBuffer;
 	}
 
 	data.indexBuffer = mesh->indexBuffer;
 
+	if (instanceBuffer)
+	{
+		data.vertexBuffers[data.numVertexBuffers++] = instanceBuffer;
+	}
+
 	data.vertexCount = mesh->vertexCount;
 	data.indexCount = mesh->indexCount;
-	data.instanceCount = 1;
+	data.instanceCount = instanceCount;
 
-	data.boundingBox = mesh->boundingBox;
-	data.boundingSphere = mesh->boundingSphere;
+	if (!instanceBuffer)
+	{
+		data.boundingBox = mesh->boundingBox;
+		data.boundingSphere = mesh->boundingSphere;
+	}
 
 	data.uniformData[0] = material->data0;
 	data.uniformData[1] = material->data1;
@@ -1032,13 +1128,18 @@ static void RenderMesh(Renderer* renderer, Mesh* mesh, Material* material, Graph
 	data.uniformData[3] = material->data3;
 	data.uniformDataSize = sizeof(material->data0) * 4;
 
+	data.vertexUniformData = material->vertexShaderData;
+	data.vertexUniformDataSize = sizeof(material->vertexShaderData);
+
 	SDL_memcpy(data.textures, material->textures, sizeof(material->textures));
 	SDL_memcpy(data.samplers, material->samplers, sizeof(material->samplers));
+	SDL_memcpy(data.vertexSampler, material->vertexSampler, sizeof(material->vertexSampler));
 	data.numTextures = material->numTextures;
 
 	data.skeleton = skeleton;
 	data.transform = transform;
 	data.shader = shader;
+	data.shadowShader = shadowShader;
 
 	data.flags = flags;
 
@@ -1062,7 +1163,7 @@ static void RenderMesh(Renderer* renderer, Mesh* mesh, Material* material, Graph
 	}
 }
 
-void RenderModelNode(Renderer* renderer, Model* model, Node* node, GraphicsPipeline* shader, AnimationState* animation, mat4 parentTransform, mat4 modelMatrix, uint32_t flags)
+void RenderModelNode(Renderer* renderer, Model* model, Node* node, GraphicsPipeline* shader, GraphicsPipeline* shadowShader, AnimationState* animation, mat4 parentTransform, mat4 modelMatrix, uint32_t flags)
 {
 	mat4 nodeTransform = animation ? modelMatrix * GetNodeTransform(animation, node) : parentTransform * node->transform;
 
@@ -1071,12 +1172,12 @@ void RenderModelNode(Renderer* renderer, Model* model, Node* node, GraphicsPipel
 		int meshID = node->meshes[i];
 		Mesh* mesh = &model->meshes[meshID];
 		Material* material = mesh->materialID != -1 ? &model->materials[mesh->materialID] : nullptr;
-		RenderMesh(renderer, mesh, material, shader, animation && mesh->skeletonID != -1 ? &animation->skeletons[mesh->skeletonID] : nullptr, nodeTransform, flags);
+		RenderMesh(renderer, mesh, material, shader, shadowShader, nullptr, 1, animation && mesh->skeletonID != -1 ? &animation->skeletons[mesh->skeletonID] : nullptr, nodeTransform, flags);
 	}
 
 	for (int i = 0; i < node->numChildren; i++)
 	{
-		RenderModelNode(renderer, model, &model->nodes[node->children[i]], shader, animation, nodeTransform, modelMatrix, flags);
+		RenderModelNode(renderer, model, &model->nodes[node->children[i]], shader, shadowShader, animation, nodeTransform, modelMatrix, flags);
 	}
 }
 
@@ -1084,21 +1185,60 @@ void RenderModel(Renderer* renderer, Model* model, mat4 transform, bool isStatic
 {
 	SDL_assert(model);
 	uint32_t flags = isStatic ? (MESH_DRAW_FLAG_RENDER_TO_SHADOWMAP | MESH_DRAW_FLAG_RENDER_TO_REFLECTION) : 0;
-	RenderModelNode(renderer, model, &model->nodes[0], nullptr, nullptr, transform, transform, flags);
+	RenderModelNode(renderer, model, &model->nodes[0], nullptr, nullptr, nullptr, transform, transform, flags);
 }
 
 void RenderModel(Renderer* renderer, Model* model, AnimationState* animation, mat4 transform, bool isStatic)
 {
 	SDL_assert(model);
 	uint32_t flags = isStatic ? (MESH_DRAW_FLAG_RENDER_TO_SHADOWMAP | MESH_DRAW_FLAG_RENDER_TO_REFLECTION) : 0;
-	RenderModelNode(renderer, model, &model->nodes[0], nullptr, animation, transform, transform, flags);
+	RenderModelNode(renderer, model, &model->nodes[0], nullptr, nullptr, animation, transform, transform, flags);
 }
 
-void RenderModel(Renderer* renderer, Model* model, GraphicsPipeline* shader, AnimationState* animation, mat4 transform, bool isStatic)
+void RenderModel(Renderer* renderer, Model* model, GraphicsPipeline* shader, AnimationState* animation, mat4 transform, bool isStatic, uint32_t extraFlags)
 {
 	SDL_assert(model);
 	uint32_t flags = isStatic ? (MESH_DRAW_FLAG_RENDER_TO_SHADOWMAP | MESH_DRAW_FLAG_RENDER_TO_REFLECTION) : 0;
-	RenderModelNode(renderer, model, &model->nodes[0], shader, animation, transform, transform, flags);
+	flags |= extraFlags;
+	RenderModelNode(renderer, model, &model->nodes[0], shader, nullptr, animation, transform, transform, flags);
+}
+
+void RenderModel(Renderer* renderer, Model* model, GraphicsPipeline* shader, GraphicsPipeline* shadowShader, AnimationState* animation, mat4 transform, bool isStatic, uint32_t extraFlags)
+{
+	SDL_assert(model);
+	uint32_t flags = isStatic ? (MESH_DRAW_FLAG_RENDER_TO_SHADOWMAP | MESH_DRAW_FLAG_RENDER_TO_REFLECTION) : 0;
+	flags |= extraFlags;
+	RenderModelNode(renderer, model, &model->nodes[0], shader, shadowShader, animation, transform, transform, flags);
+}
+
+void RenderInstancedModelNode(Renderer* renderer, Model* model, Node* node, GraphicsPipeline* shader, GraphicsPipeline* shadowShader, Material* material, VertexBuffer* instanceBuffer, int instanceCount, mat4 parentTransform, uint32_t flags)
+{
+	mat4 nodeTransform = parentTransform * node->transform;
+
+	for (int i = 0; i < node->numMeshes; i++)
+	{
+		int meshID = node->meshes[i];
+		Mesh* mesh = &model->meshes[meshID];
+		Material* meshMaterial = material ? material : mesh->materialID != -1 ? &model->materials[mesh->materialID] : nullptr;
+		RenderMesh(renderer, mesh, meshMaterial, shader, shadowShader, instanceBuffer, instanceCount, nullptr, nodeTransform, flags);
+	}
+
+	for (int i = 0; i < node->numChildren; i++)
+	{
+		RenderInstancedModelNode(renderer, model, &model->nodes[node->children[i]], shader, shadowShader, material, instanceBuffer, instanceCount, nodeTransform, flags);
+	}
+}
+
+void RenderInstancedModel(Renderer* renderer, Model* model, GraphicsPipeline* shader, GraphicsPipeline* shadowShader, Material* material, VertexBuffer* instanceBuffer, int instanceCount, mat4 transform)
+{
+	SDL_assert(model);
+	//vec4 frustumPlanes[6];
+	//GetFrustumPlanes(game->pv, frustumPlanes);
+	//if (FrustumCulling(boundingBox, frustumPlanes))
+	{
+		uint32_t flags = MESH_DRAW_FLAG_RENDER_TO_SHADOWMAP | MESH_DRAW_FLAG_RENDER_TO_REFLECTION;
+		RenderInstancedModelNode(renderer, model, &model->nodes[0], shader, shadowShader, material, instanceBuffer, instanceCount, transform, flags);
+	}
 }
 
 void RenderLight(Renderer* renderer, vec3 position, vec3 color)
@@ -1155,15 +1295,22 @@ static void SubmitMesh(Renderer* renderer,
 			mat4 projection;
 			mat4 model;
 			mat4 boneTransforms[64];
+			vec4 params;
 		};
 
-		UniformData uniforms = {};
+		uint8_t* data = BumpAllocatorMalloc(&memory->transientAllocator, mesh->vertexUniformDataSize + sizeof(UniformData));
+		SDL_memcpy(data, &mesh->vertexUniformData, mesh->vertexUniformDataSize);
+
+		UniformData& uniforms = *(UniformData*)data;
+
 		uniforms.projectionViewModel = pv * mesh->transform;
 		uniforms.view = view;
 		uniforms.projection = projection;
 		uniforms.model = viewSpaceBuffer ? view * mesh->transform : mesh->transform;
 		SDL_memcpy(uniforms.boneTransforms, mesh->skeleton->boneTransforms, mesh->skeleton->numBones * sizeof(mat4));
-		SDL_PushGPUVertexUniformData(cmdBuffer, 0, &uniforms, sizeof(uniforms));
+		uniforms.params = vec4(gameTime, viewSpaceBuffer ? 1.0f : 0.0f, 0, 0);
+
+		SDL_PushGPUVertexUniformData(cmdBuffer, 0, data, mesh->vertexUniformDataSize + sizeof(UniformData));
 	}
 	else
 	{
@@ -1173,31 +1320,50 @@ static void SubmitMesh(Renderer* renderer,
 			mat4 view;
 			mat4 projection;
 			mat4 model;
+			vec4 params;
 		};
 
-		UniformData uniforms = {};
+		uint8_t* data = BumpAllocatorMalloc(&memory->transientAllocator, sizeof(UniformData) + mesh->vertexUniformDataSize);
+		SDL_memcpy(data + sizeof(UniformData), &mesh->vertexUniformData, mesh->vertexUniformDataSize);
+
+		UniformData& uniforms = *(UniformData*)data;
+
 		uniforms.projectionViewModel = pv * mesh->transform;
 		uniforms.view = view;
 		uniforms.projection = projection;
-		uniforms.model = viewSpaceBuffer ? view * mesh->transform : mesh->transform;
-		SDL_PushGPUVertexUniformData(cmdBuffer, 0, &uniforms, sizeof(uniforms));
+		uniforms.model = mesh->transform;
+		uniforms.params = vec4(gameTime, viewSpaceBuffer ? 1.0f : 0.0f, 0, 0);
+
+		SDL_PushGPUVertexUniformData(cmdBuffer, 0, data, mesh->vertexUniformDataSize + sizeof(UniformData));
 	}
 
 	if (mesh->uniformData)
 	{
-		SDL_GPUTextureSamplerBinding textureBindings[MAX_MATERIAL_TEXTURES + 2] = {};
-		int numTextureBindings = 0;
+		SDL_GPUTextureSamplerBinding fragmentSamplers[MAX_MATERIAL_TEXTURES + 4] = {};
+		int numFragmentSamplers = 0;
+
+		SDL_GPUTextureSamplerBinding vertexSamplers[MAX_MATERIAL_TEXTURES + 4] = {};
+		int numVertexSamplers = 0;
 
 		for (int i = 0; i < mesh->numTextures; i++)
 		{
-			textureBindings[numTextureBindings].texture = mesh->textures[i] ? mesh->textures[i]->handle : renderer->emptyTexture;
-			textureBindings[numTextureBindings].sampler = renderer->samplers[mesh->samplers[i]];
-			numTextureBindings++;
+			if (mesh->vertexSampler[i])
+			{
+				vertexSamplers[numVertexSamplers].texture = mesh->textures[i] ? mesh->textures[i]->handle : renderer->emptyTexture;
+				vertexSamplers[numVertexSamplers].sampler = renderer->samplers[mesh->samplers[i]];
+				numVertexSamplers++;
+			}
+			else
+			{
+				fragmentSamplers[numFragmentSamplers].texture = mesh->textures[i] ? mesh->textures[i]->handle : renderer->emptyTexture;
+				fragmentSamplers[numFragmentSamplers].sampler = renderer->samplers[mesh->samplers[i]];
+				numFragmentSamplers++;
+			}
 		}
 
 		if (mesh->flags & MESH_DRAW_FLAG_SHADER_EXTRA_UNIFORMS)
 		{
-			SDL_assert(mesh->shader && IsForward(mesh->shader));
+			SDL_assert(mesh->shader /*&& IsForward(mesh->shader)*/);
 
 			struct UniformData
 			{
@@ -1211,16 +1377,18 @@ static void SubmitMesh(Renderer* renderer,
 			SDL_memcpy(data, mesh->uniformData, mesh->uniformDataSize);
 
 			UniformData* extraUniforms = (UniformData*)(data + mesh->uniformDataSize);
-			extraUniforms->params = vec4(cameraPosition, 0);
+			extraUniforms->params = vec4(cameraPosition, gameTime);
 			extraUniforms->sunDirection = vec4(sunDirection, 0);
 
-			GetClosestPointLightData(renderer, 0.5f * (mesh->boundingBox.min + mesh->boundingBox.max), extraUniforms->pointLightPositions, extraUniforms->pointLightColors, &extraUniforms->params.w);
+			int numPointLights;
+			GetClosestPointLights(renderer, 0.5f * (mesh->boundingBox.min + mesh->boundingBox.max), extraUniforms->pointLightPositions, extraUniforms->pointLightColors, &numPointLights);
+			extraUniforms->params.w = (float)numPointLights;
 
 			SDL_PushGPUFragmentUniformData(cmdBuffer, 0, data, mesh->uniformDataSize + sizeof(UniformData));
 
-			textureBindings[numTextureBindings].texture = renderer->sunColorBuffer;
-			textureBindings[numTextureBindings].sampler = renderer->samplers[TEXTURE_SAMPLER_DEFAULT];
-			numTextureBindings++;
+			fragmentSamplers[numFragmentSamplers].texture = renderer->sunColorBuffer;
+			fragmentSamplers[numFragmentSamplers].sampler = renderer->samplers[TEXTURE_SAMPLER_DEFAULT];
+			numFragmentSamplers++;
 		}
 		else
 		{
@@ -1231,20 +1399,27 @@ static void SubmitMesh(Renderer* renderer,
 
 		if (mesh->flags & MESH_DRAW_FLAG_SHADER_ENVIRONMENT_MAP)
 		{
-			SDL_assert(mesh->shader && IsForward(mesh->shader));
+			SDL_assert(mesh->shader /*&& IsForward(mesh->shader)*/);
 
-			textureBindings[numTextureBindings].texture = GetClosestEnvironment(renderer);
-			textureBindings[numTextureBindings].sampler = renderer->samplers[TEXTURE_SAMPLER_LINEAR];
-			numTextureBindings++;
+			fragmentSamplers[numFragmentSamplers].texture = GetClosestEnvironment(renderer);
+			fragmentSamplers[numFragmentSamplers].sampler = renderer->samplers[TEXTURE_SAMPLER_LINEAR];
+			numFragmentSamplers++;
 		}
 
-		SDL_BindGPUFragmentSamplers(renderPass, 0, textureBindings, numTextureBindings);
+		if (numFragmentSamplers)
+		{
+			SDL_BindGPUFragmentSamplers(renderPass, 0, fragmentSamplers, numFragmentSamplers);
+		}
+		if (numVertexSamplers)
+		{
+			SDL_BindGPUVertexSamplers(renderPass, 0, vertexSamplers, numVertexSamplers);
+		}
 	}
 
 	if (mesh->indexBuffer)
-		SDL_DrawGPUIndexedPrimitives(renderPass, mesh->indexCount, mesh->instanceCount, 0, 0, 0);
+		SDL_DrawGPUIndexedPrimitives(renderPass, mesh->indexCount, mesh->instanceCount, mesh->indexOffset, mesh->vertexOffset, mesh->instanceOffset);
 	else
-		SDL_DrawGPUPrimitives(renderPass, mesh->vertexCount, mesh->instanceCount, 0, 0);
+		SDL_DrawGPUPrimitives(renderPass, mesh->vertexCount, mesh->instanceCount, mesh->vertexOffset, mesh->instanceOffset);
 }
 
 static void AmbientOcclusion(Renderer* renderer, mat4 projection, float fov, float near)
@@ -1344,6 +1519,8 @@ static void AmbientOcclusion(Renderer* renderer, mat4 projection, float fov, flo
 		}
 	}
 
+	int lod = 0;
+
 	// ssao
 	{
 		GPU_SCOPE("SSAO & Blur");
@@ -1400,7 +1577,7 @@ static void AmbientOcclusion(Renderer* renderer, mat4 projection, float fov, flo
 
 				UniformData uniforms = {};
 				uniforms.projection = projection;
-				uniforms.params = vec4((float)i, SDL_tanf(0.5f * fov), 0, 0);
+				uniforms.params = vec4((float)i, (float)lod, 0, 0);
 				SDL_PushGPUComputeUniformData(cmdBuffer, 0, &uniforms, sizeof(uniforms));
 
 				SDL_DispatchGPUCompute(computePass, (width + 31) / 32, (height + 31) / 32, 1);
@@ -1471,6 +1648,43 @@ static void AmbientOcclusion(Renderer* renderer, mat4 projection, float fov, flo
 	}
 }
 
+static void Fog(Renderer* renderer, mat4 pvInv, vec3 cameraPosition, vec3 sunDirection)
+{
+	SDL_GPUColorTargetInfo colorTarget = {};
+	colorTarget.load_op = SDL_GPU_LOADOP_LOAD;
+	colorTarget.store_op = SDL_GPU_STOREOP_STORE;
+	colorTarget.texture = renderer->hdrTarget->colorAttachments[0];
+
+	SDL_GPURenderPass* renderPass = SDL_BeginGPURenderPass(cmdBuffer, &colorTarget, 1, nullptr);
+
+	SDL_BindGPUGraphicsPipeline(renderPass, renderer->fogPipeline->pipeline);
+
+	struct UniformData
+	{
+		mat4 projectionViewInv;
+		vec4 params;
+		vec4 params2;
+	};
+
+	UniformData uniforms = {};
+	uniforms.projectionViewInv = pvInv;
+	uniforms.params = vec4(cameraPosition, 0);
+	uniforms.params2 = vec4(sunDirection, 0);
+	SDL_PushGPUFragmentUniformData(cmdBuffer, 0, &uniforms, sizeof(uniforms));
+
+	SDL_GPUTexture* textures[2];
+	textures[0] = renderer->hdrTarget->depthAttachment;
+	textures[1] = renderer->skyCubemap->colorAttachments[0];
+
+	SDL_GPUSampler* samplers[2];
+	samplers[0] = renderer->samplers[TEXTURE_SAMPLER_DEFAULT];
+	samplers[1] = renderer->samplers[TEXTURE_SAMPLER_LINEAR];
+
+	RenderScreenQuad(&renderer->screenQuad, 1, renderPass, 2, textures, samplers, cmdBuffer);
+
+	SDL_EndGPURenderPass(renderPass);
+}
+
 // TODO
 // [X] atmospheric scattering
 // [X] reflection probes
@@ -1491,13 +1705,9 @@ static void AmbientOcclusion(Renderer* renderer, mat4 projection, float fov, flo
 // [ ] mesh instancing
 // [ ] better pbr (convolution, specular cubemaps)
 
-void RendererShow(Renderer* renderer, vec3 cameraPosition, quat cameraRotation, float near, float fov, float aspect, mat4 projection, mat4 view, mat4 pv, vec4 frustumPlanes[6], vec3 sunDirection, SDL_GPUTexture* swapchain, SDL_GPUCommandBuffer* cmdBuffer)
+void RendererShow(Renderer* renderer, SDL_GPUTexture* swapchain, SDL_GPUCommandBuffer* cmdBuffer)
 {
 	GPU_SCOPE("Scene");
-
-	mat4 pvInv = pv.inverted();
-	mat4 projectionInv = projection.inverted();
-	mat4 viewInv = view.inverted();
 
 	// geometry pass
 	{
@@ -1510,7 +1720,12 @@ void RendererShow(Renderer* renderer, vec3 cameraPosition, quat cameraRotation, 
 		for (int i = 0; i < renderer->meshes.size; i++)
 		{
 			MeshDrawData* mesh = &renderer->meshes[i];
-			SubmitMesh(renderer, mesh, projection, view, pv, cameraPosition, sunDirection, true, renderPass, cmdBuffer);
+			if (!mesh->shader)
+			{
+				bool inFrustum = IsInstanced(mesh) ? FrustumCulling(mesh->boundingBox, renderer->frustumPlanes) : FrustumCulling(mesh->boundingSphere, mesh->transform, renderer->frustumPlanes);
+				if (inFrustum)
+					SubmitMesh(renderer, mesh, renderer->projection, renderer->view, renderer->pv, renderer->cameraPosition, renderer->sunDirection, true, renderPass, cmdBuffer);
+			}
 		}
 
 		SDL_BindGPUGraphicsPipeline(renderPass, renderer->animatedPipeline->pipeline);
@@ -1518,19 +1733,31 @@ void RendererShow(Renderer* renderer, vec3 cameraPosition, quat cameraRotation, 
 		for (int i = 0; i < renderer->animatedMeshes.size; i++)
 		{
 			MeshDrawData* mesh = &renderer->animatedMeshes[i];
-			SubmitMesh(renderer, mesh, projection, view, pv, cameraPosition, sunDirection, true, renderPass, cmdBuffer);
+			SubmitMesh(renderer, mesh, renderer->projection, renderer->view, renderer->pv, renderer->cameraPosition, renderer->sunDirection, true, renderPass, cmdBuffer);
 		}
 
-		SDL_EndGPURenderPass(renderPass);
+		for (int i = 0; i < renderer->meshes.size; i++)
+		{
+			MeshDrawData* mesh = &renderer->meshes[i];
+			if (mesh->shader)
+			{
+				bool inFrustum = IsInstanced(mesh) ? FrustumCulling(mesh->boundingBox, renderer->frustumPlanes) : FrustumCulling(mesh->boundingSphere, mesh->transform, renderer->frustumPlanes);
+				if (inFrustum)
+				{
+					SDL_BindGPUGraphicsPipeline(renderPass, mesh->shader->pipeline);
+					SubmitMesh(renderer, mesh, renderer->projection, renderer->view, renderer->pv, renderer->cameraPosition, renderer->sunDirection, true, renderPass, cmdBuffer);
+				}
+			}
+		}
 	}
 
-	ShadowMapping(renderer, cameraPosition, cameraRotation, near, fov, aspect, projection, view, viewInv, sunDirection, cmdBuffer);
+	UpdateSkyCubemap(renderer, renderer->cameraPosition, renderer->sunDirection, cmdBuffer);
 
-	UpdateSkyCubemap(renderer, cameraPosition, sunDirection, cmdBuffer);
+	ShadowMapping(renderer, renderer->cameraPosition, renderer->cameraRotation, renderer->near, renderer->fov, renderer->aspect, renderer->projection, renderer->view, renderer->viewInv, renderer->sunDirection, cmdBuffer);
 
-	UpdateReflectionProbes(renderer, sunDirection, cameraPosition, cmdBuffer);
+	UpdateReflectionProbes(renderer, renderer->sunDirection, renderer->cameraPosition, cmdBuffer);
 
-	RenderSky(renderer, projectionInv, viewInv, sunDirection, cmdBuffer);
+	RenderSky(renderer, renderer->projectionInv, renderer->viewInv, renderer->sunDirection, cmdBuffer);
 
 	// lighting pass
 	{
@@ -1557,30 +1784,43 @@ void RendererShow(Renderer* renderer, vec3 cameraPosition, quat cameraRotation, 
 			RenderScreenQuad(&renderer->screenQuad, 1, renderPass, 1, &renderer->gbuffer->depthAttachment, &renderer->samplers[TEXTURE_SAMPLER_DEFAULT], cmdBuffer);
 		}
 
-		Lighting(renderer, cameraPosition, near, projection, view, pv, projectionInv, viewInv, pvInv, frustumPlanes, sunDirection, renderPass, cmdBuffer);
-
-		// sky upsample
-		{
-			GPU_TIMER("sky composite");
-
-			SDL_BindGPUGraphicsPipeline(renderPass, renderer->skyUpsamplePipeline->pipeline);
-
-			RenderTarget* rt = app->frameIdx % 2 == 0 ? renderer->skyTarget : renderer->skyTarget2;
-
-			SDL_GPUTexture* textures[2];
-			textures[0] = rt->colorAttachments[0];
-			textures[1] = renderer->gbuffer->depthAttachment;
-
-			SDL_GPUSampler* samplers[2];
-			samplers[0] = renderer->samplers[TEXTURE_SAMPLER_LINEAR_CLAMPED];
-			samplers[1] = renderer->samplers[TEXTURE_SAMPLER_CLAMPED];
-
-			RenderScreenQuad(&renderer->screenQuad, 1, renderPass, 2, textures, samplers, cmdBuffer);
-		}
+		Lighting(renderer, renderer->cameraPosition, renderer->near, renderer->projection, renderer->view, renderer->pv, renderer->projectionInv, renderer->viewInv, renderer->pvInv, renderer->frustumPlanes, renderer->sunDirection, renderPass, cmdBuffer);
 
 		// forward meshes
 		{
 			GPU_SCOPE("Forward Meshes");
+
+			// sky upsample
+			{
+				GPU_TIMER("Sky Composite");
+
+				SDL_BindGPUGraphicsPipeline(renderPass, renderer->skyUpsamplePipeline->pipeline);
+
+				struct UniformData
+				{
+					mat4 projectionInv;
+					mat4 viewInv;
+				};
+
+				UniformData uniforms = {};
+				uniforms.projectionInv = renderer->projectionInv;
+				uniforms.viewInv = renderer->viewInv;
+
+				SDL_PushGPUFragmentUniformData(cmdBuffer, 0, &uniforms, sizeof(uniforms));
+
+				RenderTarget* rt = app->frameIdx % 2 == 0 ? renderer->skyTarget : renderer->skyTarget2;
+
+				SDL_GPUTexture* textures[2];
+				//textures[0] = renderer->skybox->handle;
+				textures[0] = rt->colorAttachments[0];
+				textures[1] = renderer->gbuffer->depthAttachment;
+
+				SDL_GPUSampler* samplers[2];
+				samplers[0] = renderer->samplers[TEXTURE_SAMPLER_LINEAR_CLAMPED];
+				samplers[1] = renderer->samplers[TEXTURE_SAMPLER_CLAMPED];
+
+				RenderScreenQuad(&renderer->screenQuad, 1, renderPass, 2, textures, samplers, cmdBuffer);
+			}
 
 			for (int i = 0; i < renderer->forwardMeshes.size; i++)
 			{
@@ -1588,15 +1828,17 @@ void RendererShow(Renderer* renderer, vec3 cameraPosition, quat cameraRotation, 
 
 				SDL_BindGPUGraphicsPipeline(renderPass, mesh->shader->pipeline);
 
-				if (!mesh->boundingSphere.radius || FrustumCulling(mesh->boundingSphere, mesh->transform, frustumPlanes))
-					SubmitMesh(renderer, mesh, projection, view, pv, cameraPosition, sunDirection, false, renderPass, cmdBuffer);
+				if (!mesh->boundingSphere.radius || FrustumCulling(mesh->boundingSphere, mesh->transform, renderer->frustumPlanes))
+					SubmitMesh(renderer, mesh, renderer->projection, renderer->view, renderer->pv, renderer->cameraPosition, renderer->sunDirection, false, renderPass, cmdBuffer);
 			}
 		}
 
 		SDL_EndGPURenderPass(renderPass);
 	}
 
-	AmbientOcclusion(renderer, projection, fov, near);
+	AmbientOcclusion(renderer, renderer->projection, renderer->fov, renderer->near);
+
+	Fog(renderer, renderer->pvInv, renderer->cameraPosition, renderer->sunDirection);
 
 	AutoExposure(renderer, renderer->hdrTarget->colorAttachments[0]);
 	Bloom(renderer, renderer->hdrTarget->colorAttachments[0]);
@@ -1630,8 +1872,8 @@ void RendererShow(Renderer* renderer, vec3 cameraPosition, quat cameraRotation, 
 		SDL_EndGPURenderPass(renderPass);
 	}
 
-	renderer->lastProjection = projection;
-	renderer->lastView = view;
+	renderer->lastProjection = renderer->projection;
+	renderer->lastView = renderer->view;
 
 	renderer->meshes.clear();
 	renderer->animatedMeshes.clear();

@@ -6,6 +6,7 @@ static void Lighting(Renderer* renderer, vec3 cameraPosition, float near, mat4 p
 	GPU_SCOPE("Lighting");
 
 	// environment light
+	//if (false)
 	{
 		GPU_TIMER("environment");
 
@@ -76,19 +77,23 @@ static void Lighting(Renderer* renderer, vec3 cameraPosition, float near, mat4 p
 
 			SDL_PushGPUFragmentUniformData(cmdBuffer, 0, &uniforms, sizeof(uniforms));
 
-			SDL_GPUTextureSamplerBinding textureBindings[5];
+			SDL_GPUTextureSamplerBinding textureBindings[6];
+
 			textureBindings[0].texture = renderer->gbuffer->colorAttachments[0];
 			textureBindings[1].texture = renderer->gbuffer->colorAttachments[1];
 			textureBindings[2].texture = renderer->gbuffer->colorAttachments[2];
 			textureBindings[3].texture = renderer->gbuffer->depthAttachment;
-			textureBindings[4].texture = probe->cubemap->colorAttachments[0];
+			textureBindings[4].texture = probe->specular;
+			textureBindings[5].texture = renderer->brdfLUT->handle;
+
 			textureBindings[0].sampler = renderer->samplers[TEXTURE_SAMPLER_DEFAULT];
 			textureBindings[1].sampler = renderer->samplers[TEXTURE_SAMPLER_DEFAULT];
 			textureBindings[2].sampler = renderer->samplers[TEXTURE_SAMPLER_DEFAULT];
 			textureBindings[3].sampler = renderer->samplers[TEXTURE_SAMPLER_DEFAULT];
 			textureBindings[4].sampler = renderer->samplers[TEXTURE_SAMPLER_LINEAR];
+			textureBindings[5].sampler = renderer->samplers[TEXTURE_SAMPLER_LINEAR_CLAMPED];
 
-			SDL_BindGPUFragmentSamplers(renderPass, 0, textureBindings, 5);
+			SDL_BindGPUFragmentSamplers(renderPass, 0, textureBindings, 6);
 
 			SDL_BindGPUFragmentStorageBuffers(renderPass, 0, &probe->irradiance, 1);
 
@@ -151,6 +156,7 @@ static void Lighting(Renderer* renderer, vec3 cameraPosition, float near, mat4 p
 	}
 
 	// directional lights
+	//if (false)
 	{
 		GPU_TIMER("sun");
 
@@ -190,6 +196,7 @@ static void Lighting(Renderer* renderer, vec3 cameraPosition, float near, mat4 p
 	}
 
 	// point lights
+	if (renderer->pointLights.size)
 	{
 		GPU_TIMER("point lights");
 

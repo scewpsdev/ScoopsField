@@ -581,7 +581,7 @@ void UpdateCreature(Creature* creature)
 		}
 	}
 
-	if (creature->health <= 0 && !FrustumCulling(creature->model->boundingSphere, transform, game->frustumPlanes))
+	if (creature->health <= 0 && !FrustumCulling(creature->model->boundingSphere, transform, game->renderer.frustumPlanes))
 	{
 		creature->removed = true;
 	}
@@ -598,7 +598,7 @@ void RenderCreature(Creature* creature)
 		if (SDL_strcmp(node->name, "Weapon") == 0)
 		{
 			mat4 weaponTransform = GetRightWeaponTransform(creature);
-			RenderModelNode(&game->renderer, creature->model, node, nullptr, nullptr, weaponTransform, weaponTransform, 0);
+			RenderModelNode(&game->renderer, creature->model, node, nullptr, nullptr, nullptr, weaponTransform, weaponTransform, 0);
 		}
 	}
 

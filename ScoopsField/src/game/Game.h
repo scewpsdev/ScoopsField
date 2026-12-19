@@ -34,8 +34,8 @@ struct GameState
 	float cameraNear /*, cameraFar*/;
 	float cameraFov;
 
-	mat4 projection, view, pv;
-	vec4 frustumPlanes[6];
+	mat4 projection, view; //, pv;
+	//vec4 frustumPlanes[6];
 
 	Renderer renderer;
 

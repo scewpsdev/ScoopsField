@@ -219,11 +219,6 @@ void GUIPanel(int x, int y, Texture* texture)
 	GUIPanel(x, y, texture, ivec4(0, 0, texture->info.width, texture->info.height), vec4(1));
 }
 
-
-#include "renderer/Renderer.cpp"
-#include "game/Game.cpp"
-
-
 static void CompileResources()
 {
 #ifdef _DEBUG
@@ -231,6 +226,11 @@ static void CompileResources()
 	//SDL_assert(result == 0);
 #endif
 }
+
+
+#include "renderer/Renderer.cpp"
+#include "game/Game.cpp"
+
 
 static void InitPlatformCallbacks(PlatformCallbacks* callbacks)
 {
