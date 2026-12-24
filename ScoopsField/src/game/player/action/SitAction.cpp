@@ -9,21 +9,21 @@
 #include "game/entity/Entity.h"
 
 
-void InitSitAction(Action* action)
+void InitSitAction(Action* action, Player* player)
 {
 	InitAction(action, ACTION_TYPE_SIT);
 
 	action->rightAnimName = "sit";
-	action->rightAnimMoveset = nullptr;
+	action->rightAnimMoveset = player->bodyModel;
 	action->overrideRightWeapon = true;
 	action->rightWeapon = nullptr;
 
 	action->leftAnimName = "sit";
-	action->leftAnimMoveset = nullptr;
+	action->leftAnimMoveset = player->bodyModel;
 	action->overrideLeftWeapon = true;
 	action->leftWeapon = nullptr;
 
-	action->bodyAnimName = "sit_";
+	action->bodyAnimName = "sit";
 	action->bodyAnimMoveset = nullptr;
 
 	action->duration = 10;

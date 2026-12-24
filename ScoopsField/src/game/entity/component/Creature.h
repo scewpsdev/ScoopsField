@@ -67,6 +67,7 @@ struct Creature : EntityBase
 	Model* model;
 	AnimationState anim;
 	RigidBody body;
+	vec3 impulseVelocity;
 
 	Ragdoll* ragdoll;
 

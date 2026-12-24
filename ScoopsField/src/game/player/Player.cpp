@@ -245,8 +245,10 @@ void InitPlayer(Player* player, SDL_GPUCommandBuffer* cmdBuffer, vec3 position, 
 	player->stamina = 1.0f;
 	player->exhausted = false;
 
+	player->currentLoadout = 1;
 	SetRightWeapon(player, 0, GetItem(ITEM_KINGS_SWORD));
 	SetLeftWeapon(player, 0, GetItem(ITEM_WOODEN_SHIELD));
+	SwitchLoadout(player, 0);
 	SetRightWeapon(player, 1, GetItem(ITEM_DARKWOOD_STAFF));
 	SetRightWeapon(player, 2, GetItem(ITEM_SHORTBOW));
 }
@@ -299,9 +301,18 @@ bool HitPlayer(Player* player, HitParams* hit, Entity* by)
 	float damage = hit->damage;
 	if (player->blockItem && dot(-hitDirection, GetCameraRotation(player).forward()) > 0.5f)
 	{
-		if (!player->parry)
+		if (player->parry)
 		{
-			vec3 force = quat::FromAxisAngle(vec3::Up, player->yaw) * vec3(0, 0, 1) * 5;
+			if (by->type == ENTITY_TYPE_CREATURE)
+			{
+				Creature* creature = &by->creature;
+				vec3 force = quat::FromAxisAngle(vec3::Up, player->yaw) * vec3(0, 0, -1) * 15;
+				creature->impulseVelocity += force;
+			}
+		}
+		else
+		{
+			vec3 force = quat::FromAxisAngle(vec3::Up, player->yaw) * vec3(0, 0, 1) * 10;
 			player->velocity += force;
 		}
 
@@ -657,25 +668,35 @@ void UpdatePlayer(Player* player)
 
 		player->upperBodyTurn = player->yaw - player->rotation;
 
-		if (!player->moving && SDL_fabsf(player->upperBodyTurn) > 0.5f * PI)
-		{
-			player->resetUpperBodyTurn = true;
+		bool lockPlayerRotation = GetCurrentAction(player) && GetCurrentAction(player)->lockPlayerRotation;
 
-			if (!GetCurrentAction(player))
-			{
-				Action action = {};
-				InitTurnAction(&action, sign(player->yaw - player->rotation));
-				QueueAction(player->actions, action, *player);
-			}
+		if (lockPlayerRotation)
+		{
+			player->upperBodyTurn = clamp(player->upperBodyTurn, -0.5f * PI, 0.5f * PI);
+			player->yaw = player->rotation + player->upperBodyTurn;
 		}
-
-		if (player->moving || GetCurrentAction(player) && GetCurrentAction(player)->lockPlayerRotation || player->resetUpperBodyTurn)
+		else
 		{
-			player->upperBodyTurn = moveTowardsAngle(player->upperBodyTurn, 0.0f, 0.5f * PI * 4 * deltaTime);
-			player->rotation = player->yaw - player->upperBodyTurn;
+			if (!player->moving && SDL_fabsf(player->upperBodyTurn) > 0.5f * PI)
+			{
+				player->resetUpperBodyTurn = true;
 
-			if (player->resetUpperBodyTurn && SDL_fabsf(player->upperBodyTurn) < 0.1f)
-				player->resetUpperBodyTurn = false;
+				if (!GetCurrentAction(player))
+				{
+					Action action = {};
+					InitTurnAction(&action, sign(player->yaw - player->rotation));
+					QueueAction(player->actions, action, *player);
+				}
+			}
+
+			if (player->moving || player->resetUpperBodyTurn)
+			{
+				player->upperBodyTurn = moveTowardsAngle(player->upperBodyTurn, 0.0f, 0.5f * PI * 4 * deltaTime);
+				player->rotation = player->yaw - player->upperBodyTurn;
+
+				if (player->resetUpperBodyTurn && SDL_fabsf(player->upperBodyTurn) < 0.1f)
+					player->resetUpperBodyTurn = false;
+			}
 		}
 
 		/*
@@ -1166,6 +1187,8 @@ void UpdatePlayer(Player* player)
 		leftWeaponTransform = leftViewBob * leftWeaponTransform;
 	}
 
+	bool fullBodyAnim = currentAction && currentAction->rightAnimMoveset == player->bodyModel;
+	if (!fullBodyAnim)
 	{
 		// this translates the nodes from being relative to the viewmodel origin to being relative to the neck node, where the camera is positioned.
 		// this difference is in global space, so we have to transform it to spine03 local space before applying it to the node transforms.
@@ -1198,21 +1221,40 @@ void UpdatePlayer(Player* player)
 			landBob = (1.0f - SDL_powf(0.5f, timeSinceLanding * 4.0f)) * SDL_powf(0.1f, timeSinceLanding * 4.0f) * 1.0f;
 		}
 
-		mat4& spineTransform = GetNodeTransform(&player->bodyAnim, player->spineNode);
-		spineTransform = mat4::Transform(spineTransform.translation() + vec3(0, max(SDL_sinf(-player->pitch), 0.0f) * 0.2f - landBob, 0), quat::FromAxisAngle(vec3::AxisX, -player->pitch * 0.5f) * spineTransform.rotation());
+		if (!fullBodyAnim)
+		{
+			mat4& spineTransform = GetNodeTransform(&player->bodyAnim, player->spineNode);
+			spineTransform = mat4::Transform(spineTransform.translation() + vec3(0, max(SDL_sinf(-player->pitch), 0.0f) * 0.2f - landBob, 0), quat::FromAxisAngle(vec3::AxisX, -player->pitch * 0.5f) * spineTransform.rotation());
 
-		mat4& spine2Transform = GetNodeTransform(&player->bodyAnim, player->spine2Node);
-		spine2Transform = mat4::Transform(spine2Transform.translation(), quat::FromAxisAngle(vec3::AxisX, -player->pitch * 0.5f) * spine2Transform.rotation());
+			mat4& spine2Transform = GetNodeTransform(&player->bodyAnim, player->spine2Node);
+			spine2Transform = mat4::Transform(spine2Transform.translation(), quat::FromAxisAngle(vec3::AxisX, -player->pitch * 0.5f) * spine2Transform.rotation());
 
-		mat4& neckTransform = GetNodeTransform(&player->bodyAnim, player->neckNode);
-		neckTransform = mat4::Transform(neckTransform.translation(), neckTransform.rotation(), vec3(0.01f));
+			mat4& neckTransform = GetNodeTransform(&player->bodyAnim, player->neckNode);
+			neckTransform = mat4::Transform(neckTransform.translation(), neckTransform.rotation(), vec3(0.01f));
 
-		mat4& spine1Transform = GetNodeTransform(&player->bodyAnim, player->spine1Node);
-		mat4 spine1GlobalTransform = CalculateNodeWorldTransform(&player->bodyAnim, player->spine1Node);
-		spine1GlobalTransform = mat4::Rotate(vec3::Up, player->yaw - player->rotation) * spine1GlobalTransform;
-		spine1Transform = CalculateNodeWorldTransform(&player->bodyAnim, player->pelvisNode).inverted() * spine1GlobalTransform;
-		//vec3 localUp = (CalculateNodeWorldTransform(&player->bodyAnim, player->pelvisNode).inverted() * vec4(0, 1, 0, 0)).xyz;
-		//spine1Transform = mat4::Transform(spine1Transform.translation(), quat::FromAxisAngle(localUp, player->yaw - player->rotation) * spine1Transform.rotation());
+			mat4& spine1Transform = GetNodeTransform(&player->bodyAnim, player->spine1Node);
+			mat4 spine1GlobalTransform = CalculateNodeWorldTransform(&player->bodyAnim, player->spine1Node);
+			spine1GlobalTransform = mat4::Rotate(vec3::Up, player->yaw - player->rotation) * spine1GlobalTransform;
+			spine1Transform = CalculateNodeWorldTransform(&player->bodyAnim, player->pelvisNode).inverted() * spine1GlobalTransform;
+			//vec3 localUp = (CalculateNodeWorldTransform(&player->bodyAnim, player->pelvisNode).inverted() * vec4(0, 1, 0, 0)).xyz;
+			//spine1Transform = mat4::Transform(spine1Transform.translation(), quat::FromAxisAngle(localUp, player->yaw - player->rotation) * spine1Transform.rotation());
+		}
+		else
+		{
+			//mat4& spineTransform = GetNodeTransform(&player->bodyAnim, player->spineNode);
+			//spineTransform = mat4::Transform(spineTransform.translation() + vec3(0, max(SDL_sinf(-player->pitch), 0.0f) * 0.4f, 0), spineTransform.rotation());
+
+			//mat4& spine2Transform = GetNodeTransform(&player->bodyAnim, player->spine2Node);
+			//spine2Transform = mat4::Transform(spine2Transform.translation(), quat::FromAxisAngle(vec3::AxisX, -player->pitch * 0.5f) * spine2Transform.rotation());
+
+			mat4& neckTransform = GetNodeTransform(&player->bodyAnim, player->neckNode);
+			neckTransform = mat4::Transform(neckTransform.translation(), quat::FromAxisAngle(vec3::AxisX, -player->pitch) * neckTransform.rotation(), vec3(0.01f));
+
+			//mat4& spine1Transform = GetNodeTransform(&player->bodyAnim, player->spine1Node);
+			//mat4 spine1GlobalTransform = CalculateNodeWorldTransform(&player->bodyAnim, player->spine1Node);
+			//spine1GlobalTransform = mat4::Rotate(vec3::Up, player->yaw - player->rotation) * spine1GlobalTransform;
+			//spine1Transform = CalculateNodeWorldTransform(&player->bodyAnim, player->pelvisNode).inverted() * spine1GlobalTransform;
+		}
 
 		/*
 		mat4& neckTransform = GetNodeTransform(&player->bodyAnim, player->neckNode);
@@ -1286,17 +1328,19 @@ void UpdatePlayer(Player* player)
 
 	if (player->cameraMode == CAMERA_MODE_FIRST_PERSON)
 	{
+		game->cameraPosition = player->position + quat::FromAxisAngle(vec3::Up, player->rotation + PI) * (GetNodeTransform(&player->bodyAnim, player->neckNode).translation());
+
 		if (!(GetCurrentAction(player) && GetCurrentAction(player)->fullBodyAnim))
 		{
 			//game->cameraPosition = player->position + vec3::Up * player->cameraHeight;
-			game->cameraPosition = player->position + quat::FromAxisAngle(vec3::Up, player->rotation + PI) * (GetNodeTransform(&player->bodyAnim, player->neckNode).translation());
+			//game->cameraPosition = player->position + quat::FromAxisAngle(vec3::Up, player->rotation + PI) * (GetNodeTransform(&player->bodyAnim, player->neckNode).translation());
 
 			game->cameraRotation = quat::FromAxisAngle(vec3::Up, player->yaw) * quat::FromAxisAngle(vec3::Right, player->pitch);
 		}
 		else
 		{
-			mat4 cameraNodeTransform = GetNodeTransform(&player->bodyAnim, player->neckNode);
-			game->cameraPosition = player->position + quat::FromAxisAngle(vec3::Up, player->rotation) * cameraNodeTransform.translation();
+			//mat4 cameraNodeTransform = GetNodeTransform(&player->bodyAnim, player->neckNode);
+			//game->cameraPosition = player->position + quat::FromAxisAngle(vec3::Up, player->rotation) * cameraNodeTransform.translation();
 			//game->cameraRotation = quat::FromAxisAngle(vec3::Up, PI) * cameraNodeTransform.rotation();
 			game->cameraRotation = quat::FromAxisAngle(vec3::Up, player->rotation) * quat::FromAxisAngle(vec3::Right, player->pitch) * quat::FromAxisAngle(vec3::Up, player->yaw - player->rotation);
 			//game->cameraRotation = GetNodeTransform(&player->bodyAnim, player->neckNode).rotation();

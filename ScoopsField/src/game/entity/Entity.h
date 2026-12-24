@@ -59,16 +59,9 @@ struct Entity
 			GraphicsPipeline* shader;
 		};
 
-		Player player;
-		Creature creature;
-		ItemEntity item;
-		RestingSpot restingSpot;
-		Projectile projectile;
-		Trail trail;
-		ParticleEffect particles;
-		Ragdoll ragdoll;
-		Sconce sconce;
-		Elevator elevator;
+#define ENTITY_TYPE(caps, pascal, camel) pascal camel;
+		SWITCH_ENTITY()
+#undef ENTITY_TYPE
 	};
 };
 

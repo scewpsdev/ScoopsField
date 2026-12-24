@@ -613,5 +613,6 @@
     <None Include="res\shaders\postprocessing\ssao_blur.comp" />
     <None Include="res\shaders\postprocessing\ssao_composite.frag" />
     <None Include="res\shaders\postprocessing\reconstruct_normals.comp" />
+    <None Include="res\shaders\lighting\specular_convolute.comp" />
   </ItemGroup>
 </Project>

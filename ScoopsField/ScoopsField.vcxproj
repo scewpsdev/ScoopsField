@@ -424,6 +424,7 @@
     <None Include="res\shaders\lighting\shadow.frag" />
     <None Include="res\shaders\lighting\sh_convolute.comp" />
     <None Include="res\shaders\lighting\sh_reconstruct.glsl" />
+    <None Include="res\shaders\lighting\specular_convolute.comp" />
     <None Include="res\shaders\mesh_animated.vert" />
     <None Include="res\shaders\mesh_depth.frag" />
     <None Include="res\shaders\postprocessing\autoexposure.comp" />

@@ -149,6 +149,10 @@ struct Player : EntityBase
 };
 
 
+void DestroyPlayer(Player* player);
+void UpdatePlayer(Player* player);
+void RenderPlayer(Player* player);
+
 Action* GetCurrentAction(Player* player);
 
 Item* GetRightWeapon(Player* player);

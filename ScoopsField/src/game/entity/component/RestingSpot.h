@@ -15,10 +15,10 @@ struct RestingSpot : EntityBase
 };
 
 
-void InitRestingSpot(Entity* entity, vec3 position, quat rotation);
-void DestroyRestingSpot(RestingSpot* item, Entity* entity);
+void InitRestingSpot(RestingSpot* restingSpot, vec3 position, quat rotation);
+void DestroyRestingSpot(RestingSpot* restingSpot);
 
-bool InteractRestingSpot(RestingSpot* item, Entity* entity, Entity* by);
+bool InteractRestingSpot(RestingSpot* restingSpot, Entity* by);
 
-void UpdateRestingSpot(RestingSpot* item, Entity* entity);
-void RenderRestingSpot(RestingSpot* item, Entity* entity);
+void UpdateRestingSpot(RestingSpot* restingSpot);
+void RenderRestingSpot(RestingSpot* restingSpot);

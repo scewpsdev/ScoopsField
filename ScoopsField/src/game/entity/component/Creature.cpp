@@ -551,7 +551,13 @@ void UpdateCreature(Creature* creature)
 	vec3 currentVelocity;
 	GetRigidBodyVelocity(&creature->body, &currentVelocity, nullptr);
 
-	SetRigidBodyVelocity(&creature->body, vec3(walkVelocity.x, currentVelocity.y, walkVelocity.z), vec3(0));
+	currentVelocity.x = walkVelocity.x;
+	currentVelocity.z = walkVelocity.z;
+	currentVelocity += creature->impulseVelocity;
+
+	creature->impulseVelocity -= creature->impulseVelocity * min(deltaTime * 10, 1.0f); // friction
+
+	SetRigidBodyVelocity(&creature->body, currentVelocity, vec3(0));
 
 	float turnSpeed = creature->turnSpeed;
 	if (EntityAction* currentAction = GetCurrentAction(creature))

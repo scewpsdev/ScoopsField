@@ -503,6 +503,14 @@ void DestroyParticleEffect(ParticleEffect* effect)
 	game->particles.effects.remove(effect);
 }
 
+void UpdateParticleEffect(ParticleEffect* effect)
+{
+}
+
+void RenderParticleEffect(ParticleEffect* effect)
+{
+}
+
 ParticleEmitter* AddEmitter(ParticleEffect* effect, bool additive, float spawnRate, float minLifetime, float maxLifetime, int burstCount)
 {
 	ParticleEmitter* emitter = &effect->emitters[effect->numEmitters++];
@@ -518,7 +526,7 @@ void StopParticleEffect(ParticleEffect* effect)
 	}
 }
 
-void UpdateParticleEffect(ParticleEffect* effect)
+static void UpdateParticleEffectInternal(ParticleEffect* effect)
 {
 	if (effect->parent)
 	{
@@ -555,7 +563,7 @@ void UpdateParticleEffect(ParticleEffect* effect)
 	}
 }
 
-void RenderParticleEffect(ParticleSystem* particles, ParticleEffect* effect)
+static void RenderParticleEffectInternal(ParticleSystem* particles, ParticleEffect* effect)
 {
 	mat4 transform = ModelMatrix((Entity*)effect);
 	for (int i = 0; i < effect->numEmitters; i++)
@@ -591,7 +599,7 @@ void UpdateParticleSystem(ParticleSystem* particles)
 {
 	for (int i = 0; i < particles->effects.size; i++)
 	{
-		UpdateParticleEffect(particles->effects[i]);
+		UpdateParticleEffectInternal(particles->effects[i]);
 	}
 }
 
@@ -599,6 +607,6 @@ void RenderParticleSystem(ParticleSystem* particles)
 {
 	for (int i = 0; i < particles->effects.size; i++)
 	{
-		RenderParticleEffect(particles, particles->effects[i]);
+		RenderParticleEffectInternal(particles, particles->effects[i]);
 	}
 }

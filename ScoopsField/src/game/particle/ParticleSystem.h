@@ -108,6 +108,8 @@ struct ParticleSystem
 
 void InitParticleEffect(ParticleEffect* effect, vec3 position, quat rotation);
 void DestroyParticleEffect(ParticleEffect* effect);
+void UpdateParticleEffect(ParticleEffect* effect);
+void RenderParticleEffect(ParticleEffect* effect);
 ParticleEmitter* AddEmitter(ParticleEffect* effect, bool additive, float spawnRate, float minLifetime, float maxLifetime, int burstCount = 0);
 
 void InitParticleInstanceBufferLayouts(VertexBufferLayout* instanceLayouts);

@@ -7,7 +7,7 @@
 
 /*
 * [ ] textures
-* [ ] immersive sitting
+* [X] immersive sitting
 * [ ] test level
 *     [ ] geometry
 *         [ ] vertical cliffs and platforms (sekiro style)
@@ -148,7 +148,7 @@ static void ResetGame(bool destroy, bool init)
 				{
 					mat4 transform = node->transform;
 					Entity* carpet = PoolAlloc(&game->entities);
-					InitRestingSpot(carpet, transform.translation(), transform.rotation());
+					InitRestingSpot((RestingSpot*)carpet, transform.translation(), transform.rotation());
 				}
 			}
 		}
