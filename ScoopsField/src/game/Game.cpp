@@ -61,6 +61,83 @@ Entity* CreateEntity()
 #include "entity/component/Elevator.cpp"
 
 
+static void LoadMap(const char* name)
+{
+	char buffer[256];
+	SDL_snprintf(buffer, 256, "res/maps/%s/%s.glb.bin", name, name);
+
+	SDL_Log("Loading map %s", name);
+
+	//LoadModel(&game->mapModel, "res/maps/painted_world/painted_world.glb.bin", true, cmdBuffer);
+	LoadModel(&game->mapModel, buffer, false, cmdBuffer);
+
+	Model* mapCollider = (Model*)BumpAllocatorMalloc(&memory->transientAllocator, sizeof(Model));
+	SDL_snprintf(buffer, 256, "res/maps/%s/%s_collider.glb.bin", name, name);
+	LoadModel(mapCollider, buffer, true, cmdBuffer);
+
+	InitRigidBody(&game->mapCollider, RIGID_BODY_STATIC, vec3::Zero, quat::Identity, nullptr);
+	AddModelCollider(&game->mapCollider, mapCollider, vec3::Zero, quat::Identity, vec3::One, 1, 1, false);
+
+	DestroyModel(mapCollider);
+
+	//Model* navmeshModel = (Model*)BumpAllocatorMalloc(&memory->transientAllocator, sizeof(Model));
+	//LoadModel(navmeshModel, "res/maps/testmap/testmap_navmesh.glb.bin", true, cmdBuffer);
+	//InitNavmesh(&game->mapNavmesh, navmeshModel);
+
+	for (int i = 0; i < game->mapModel.numNodes; i++)
+	{
+		Node* node = &game->mapModel.nodes[i];
+		if (SDL_strncmp(node->name, "spawn", 5) == 0 || SDL_strncmp(node->name, "Spawn", 5) == 0)
+		{
+			// spawn
+			game->playerSpawn = node->transform;
+		}
+		else if (SDL_strncmp(node->name, "entity", 6) == 0 || SDL_strncmp(node->name, "Entity", 6) == 0)
+		{
+			// entity
+			SDL_assert(SDL_strlen(node->name) == 6 || node->name[6] == ' ' && SDL_strlen(node->name) > 7);
+			char entityType[32] = "";
+			char* entityTypeStart = node->name + 7;
+			char* entityTypeEnd = SDL_strchr(entityTypeStart, '#');
+			SDL_memcpy(entityType, entityTypeStart, (int)(entityTypeEnd - entityTypeStart));
+
+			if (SDL_strcmp(entityType, "carpet") == 0)
+			{
+				mat4 transform = node->transform;
+				Entity* carpet = PoolAlloc(&game->entities);
+				InitRestingSpot((RestingSpot*)carpet, transform.translation(), transform.rotation());
+			}
+		}
+	}
+
+	InitPlayer(&game->player, cmdBuffer, game->playerSpawn.translation(), game->playerSpawn.rotation().getAngle());
+
+	InitKnight((Creature*)CreateEntity(), vec3(0, 0, -5), 0);
+	InitKnight((Creature*)CreateEntity(), vec3(-4, 0, -5), 0);
+	InitKnight((Creature*)CreateEntity(), vec3(4, 0, -5), 0);
+
+	InitSconce((Sconce*)CreateEntity(), vec3(-7, -37, 40));
+	InitSconce((Sconce*)CreateEntity(), vec3(7, -37, 40));
+	InitSconce((Sconce*)CreateEntity(), vec3(-7, -37, 54));
+	InitSconce((Sconce*)CreateEntity(), vec3(7, -37, 54));
+
+	InitElevator((Elevator*)CreateEntity(), vec3(0, -37, 47), quat::Identity, 37);
+
+	InitItemEntity((ItemEntity*)CreateEntity(), GetItem(ITEM_KINGS_SWORD), vec3(-2, 2, -2), quat::FromAxisAngle(vec3(1, 1, 1).normalized(), 13242));
+	InitItemEntity((ItemEntity*)CreateEntity(), GetItem(ITEM_LONGSWORD), vec3(0, 2, -2), quat::FromAxisAngle(vec3(1, 1, 1).normalized(), 13242));
+	InitItemEntity((ItemEntity*)CreateEntity(), GetItem(ITEM_DARKWOOD_STAFF), vec3(2, 2, -2), quat::FromAxisAngle(vec3(1, 1, 1).normalized(), 13242));
+
+	InitReflectionProbe(&game->reflectionProbes[game->numReflectionProbes++], vec3(0, 29, -58), vec3(9, 13, 9));
+	InitReflectionProbe(&game->reflectionProbes[game->numReflectionProbes++], vec3(0, -15.5f, 47), vec3(4, 14.5f, 4));
+	InitReflectionProbe(&game->reflectionProbes[game->numReflectionProbes++], vec3(0, -33.5f, 47), vec3(9, 3.5f, 9));
+	InitReflectionProbe(&game->reflectionProbes[game->numReflectionProbes++], vec3(0, -35, 73), vec3(3, 2, 16));
+
+	{
+		ParticleEffect* effect = (ParticleEffect*)CreateEntity();
+		LoadParticleEffect(effect, "effects/testeffect/testeffect.rfs", vec3(0, 2, 0), quat::Identity);
+	}
+}
+
 static void ResetGame(bool destroy, bool init)
 {
 	if (destroy)
@@ -112,73 +189,7 @@ static void ResetGame(bool destroy, bool init)
 
 		InitPool(&game->entities);
 
-		//LoadModel(&game->mapModel, "res/maps/painted_world/painted_world.glb.bin", true, cmdBuffer);
-		LoadModel(&game->mapModel, "res/maps/testmap/testmap.glb.bin", false, cmdBuffer);
-
-		Model* mapCollider = (Model*)BumpAllocatorMalloc(&memory->transientAllocator, sizeof(Model));
-		LoadModel(mapCollider, "res/maps/testmap/testmap_collider.glb.bin", true, cmdBuffer);
-
-		InitRigidBody(&game->mapCollider, RIGID_BODY_STATIC, vec3::Zero, quat::Identity, nullptr);
-		AddModelCollider(&game->mapCollider, mapCollider, vec3::Zero, quat::Identity, vec3::One, 1, 1, false);
-
-		DestroyModel(mapCollider);
-
-		//Model* navmeshModel = (Model*)BumpAllocatorMalloc(&memory->transientAllocator, sizeof(Model));
-		//LoadModel(navmeshModel, "res/maps/testmap/testmap_navmesh.glb.bin", true, cmdBuffer);
-		//InitNavmesh(&game->mapNavmesh, navmeshModel);
-
-		for (int i = 0; i < game->mapModel.numNodes; i++)
-		{
-			Node* node = &game->mapModel.nodes[i];
-			if (SDL_strncmp(node->name, "Spawn", 5) == 0)
-			{
-				// spawn
-				game->playerSpawn = node->transform;
-			}
-			else if (SDL_strncmp(node->name, "Entity", 6) == 0)
-			{
-				// entity
-				SDL_assert(SDL_strlen(node->name) == 6 || node->name[6] == ' ' && SDL_strlen(node->name) > 7);
-				char entityType[32] = "";
-				char* entityTypeStart = node->name + 7;
-				char* entityTypeEnd = SDL_strchr(entityTypeStart, '#');
-				SDL_memcpy(entityType, entityTypeStart, (int)(entityTypeEnd - entityTypeStart));
-
-				if (SDL_strcmp(entityType, "carpet") == 0)
-				{
-					mat4 transform = node->transform;
-					Entity* carpet = PoolAlloc(&game->entities);
-					InitRestingSpot((RestingSpot*)carpet, transform.translation(), transform.rotation());
-				}
-			}
-		}
-
-		InitPlayer(&game->player, cmdBuffer, game->playerSpawn.translation(), game->playerSpawn.rotation().getAngle());
-
-		InitKnight((Creature*)CreateEntity(), vec3(0, 0, -5), 0);
-		InitKnight((Creature*)CreateEntity(), vec3(-4, 0, -5), 0);
-		InitKnight((Creature*)CreateEntity(), vec3(4, 0, -5), 0);
-
-		InitSconce((Sconce*)CreateEntity(), vec3(-7, -37, 40));
-		InitSconce((Sconce*)CreateEntity(), vec3(7, -37, 40));
-		InitSconce((Sconce*)CreateEntity(), vec3(-7, -37, 54));
-		InitSconce((Sconce*)CreateEntity(), vec3(7, -37, 54));
-
-		InitElevator((Elevator*)CreateEntity(), vec3(0, -37, 47), quat::Identity, 37);
-
-		InitItemEntity((ItemEntity*)CreateEntity(), GetItem(ITEM_KINGS_SWORD), vec3(-2, 2, -2), quat::FromAxisAngle(vec3(1, 1, 1).normalized(), 13242));
-		InitItemEntity((ItemEntity*)CreateEntity(), GetItem(ITEM_LONGSWORD), vec3(0, 2, -2), quat::FromAxisAngle(vec3(1, 1, 1).normalized(), 13242));
-		InitItemEntity((ItemEntity*)CreateEntity(), GetItem(ITEM_DARKWOOD_STAFF), vec3(2, 2, -2), quat::FromAxisAngle(vec3(1, 1, 1).normalized(), 13242));
-
-		InitReflectionProbe(&game->reflectionProbes[game->numReflectionProbes++], vec3(0, 29, -58), vec3(9, 13, 9));
-		InitReflectionProbe(&game->reflectionProbes[game->numReflectionProbes++], vec3(0, -15.5f, 47), vec3(4, 14.5f, 4));
-		InitReflectionProbe(&game->reflectionProbes[game->numReflectionProbes++], vec3(0, -33.5f, 47), vec3(9, 3.5f, 9));
-		InitReflectionProbe(&game->reflectionProbes[game->numReflectionProbes++], vec3(0, -35, 73), vec3(3, 2, 16));
-
-		{
-			ParticleEffect* effect = (ParticleEffect*)CreateEntity();
-			LoadParticleEffect(effect, "effects/testeffect/testeffect.rfs", vec3(0, 2, 0), quat::Identity);
-		}
+		LoadMap("testmap2");
 	}
 }
 
