@@ -265,7 +265,7 @@ static void UpdateDuckState(Player* player)
 	}
 }
 
-static void SourceMovement(Player* player, vec3 extraDisplacement)
+static void SourceMovement(Player* player, vec3 extraInput, vec3 extraDisplacement)
 {
 	Action* currentAction = GetCurrentAction(player);
 
@@ -286,6 +286,7 @@ static void SourceMovement(Player* player, vec3 extraDisplacement)
 	UpdateDuckState(player);
 
 	vec3 fsu = GetMovementInputs(player, currentAction, speed);
+	fsu += extraInput;
 
 	if (GetKeyDown(SDL_SCANCODE_SPACE))
 		player->lastJumpInput = gameTime;
@@ -356,6 +357,12 @@ static void SourceMovement(Player* player, vec3 extraDisplacement)
 			player->lastLandedTime = gameTime;
 			OnLand(player);
 		}
+	}
+
+	if (collisionFlags & CONTROLLER_COLLISION_UP)
+	{
+		if (player->velocity.y > 0)
+			player->velocity.y = 0;
 	}
 
 	player->moving = xzSpeed > 1;

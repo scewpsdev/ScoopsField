@@ -176,7 +176,7 @@ static Texture* ReadTexture(BinaryReader& reader, const char* scenePath, SDL_GPU
 			info.numFaces = 1;
 			info.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
 
-			Texture* texture = LoadTextureFromData(data, size, &info, cmdBuffer);
+			Texture* texture = CreateTexture(data, size, &info, cmdBuffer);
 
 			return texture;
 		}
@@ -196,7 +196,7 @@ static Texture* ReadTexture(BinaryReader& reader, const char* scenePath, SDL_GPU
 			info.numFaces = 1;
 			info.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
 
-			Texture* texture = LoadTextureFromData(textureData, size, &info, cmdBuffer);
+			Texture* texture = CreateTexture(textureData, size, &info, cmdBuffer);
 
 			stbi_image_free(textureData);
 
@@ -362,15 +362,17 @@ static void ReadNode(Node* node, BinaryReader& reader)
 	}
 }
 
-static void ReadLight(BinaryReader& reader)
+static void ReadLight(Light* light, BinaryReader& reader, Model* model)
 {
-	char name[32];
-	reader.ReadBytes(name, sizeof(name));
+	reader.ReadBytes(light->name, sizeof(light->name));
 
-	int type = reader.ReadInt32();
-	vec3 position = reader.ReadVector3();
-	vec3 direction = reader.ReadVector3();
-	vec3 color = reader.ReadVector3();
+	light->type = reader.ReadInt32();
+	light->position = reader.ReadVector3();
+	light->direction = reader.ReadVector3();
+	light->color = reader.ReadVector3();
+
+	Node* node = GetNodeByName(model, light->name);
+	light->nodeID = node ? node->id : -1;
 }
 
 static void FindNodeParents(Model* model, Node* node)
@@ -424,7 +426,7 @@ bool LoadModel(Model* model, const char* path, bool cacheMeshes, SDL_GPUCommandB
 			ReadNode(&model->nodes[i], reader);
 
 		for (int i = 0; i < numLights; i++)
-			ReadLight(reader);
+			ReadLight(&model->lights[i], reader, model);
 
 		reader.Read(&model->boundingBox);
 		reader.Read(&model->boundingSphere);

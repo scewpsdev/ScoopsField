@@ -61,6 +61,32 @@ Entity* CreateEntity()
 #include "entity/component/Elevator.cpp"
 
 
+static void CreateEntityByName(const char* name, Node* node)
+{
+	mat4 transform = node->transform;
+	vec3 position = transform.translation();
+	quat rotation = transform.rotation();
+	float yaw = rotation.getAngle() * sign(rotation.getAxis().y);
+
+	Entity* entity = CreateEntity();
+	if (SDL_strcmp(name, "carpet") == 0)
+	{
+		InitRestingSpot((RestingSpot*)entity, position, rotation);
+	}
+	else if (SDL_strcmp(name, "knight") == 0)
+	{
+		InitKnight((Creature*)entity, position, yaw);
+	}
+	else if (SDL_strcmp(name, "sconce") == 0)
+	{
+		InitSconce((Sconce*)entity, position);
+	}
+	else
+	{
+		SDL_assert(false);
+	}
+}
+
 static void LoadMap(const char* name)
 {
 	char buffer[256];
@@ -101,17 +127,24 @@ static void LoadMap(const char* name)
 			char* entityTypeEnd = SDL_strchr(entityTypeStart, '#');
 			SDL_memcpy(entityType, entityTypeStart, (int)(entityTypeEnd - entityTypeStart));
 
-			if (SDL_strcmp(entityType, "carpet") == 0)
-			{
-				mat4 transform = node->transform;
-				Entity* carpet = PoolAlloc(&game->entities);
-				InitRestingSpot((RestingSpot*)carpet, transform.translation(), transform.rotation());
-			}
+			CreateEntityByName(entityType, node);
+		}
+		else if (SDL_strncmp(node->name, "reflection", 10) == 0 || SDL_strncmp(node->name, "Reflection", 10) == 0)
+		{
+			vec3 position = node->transform.translation();
+			vec3 size = node->transform.scale();
+			InitReflectionProbe(&game->reflectionProbes[game->numReflectionProbes++], position, size);
+		}
+		else if (SDL_strncmp(node->name, "sun", 3) == 0 || SDL_strncmp(node->name, "Sun", 3) == 0)
+		{
+			game->renderSun = true;
+			game->sunDirection = node->transform.rotation().forward();
 		}
 	}
 
 	InitPlayer(&game->player, cmdBuffer, game->playerSpawn.translation(), game->playerSpawn.rotation().getAngle());
 
+	/*
 	InitKnight((Creature*)CreateEntity(), vec3(0, 0, -5), 0);
 	InitKnight((Creature*)CreateEntity(), vec3(-4, 0, -5), 0);
 	InitKnight((Creature*)CreateEntity(), vec3(4, 0, -5), 0);
@@ -136,6 +169,7 @@ static void LoadMap(const char* name)
 		ParticleEffect* effect = (ParticleEffect*)CreateEntity();
 		LoadParticleEffect(effect, "effects/testeffect/testeffect.rfs", vec3(0, 2, 0), quat::Identity);
 	}
+	*/
 }
 
 static void ResetGame(bool destroy, bool init)
@@ -445,13 +479,17 @@ void GameUpdate()
 
 void GameRender()
 {
-	vec3 sunDirection = quat::FromAxisAngle(vec3(0, 1, 3).normalized(), -(gameTime + 50) * 0.02f) * vec3(1, 0, 0);
-
 	mat4 pv = game->projection * game->view;
 	vec4 frustumPlanes[6];
 	GetFrustumPlanes(pv, frustumPlanes);
 
-	RendererBegin(&game->renderer, game->cameraPosition, game->cameraRotation, game->cameraNear, game->cameraFov, app->width / (float)app->height, game->projection, game->view, pv, frustumPlanes, sunDirection);
+	RendererBegin(&game->renderer, game->cameraPosition, game->cameraRotation, game->cameraNear, game->cameraFov, app->width / (float)app->height, game->projection, game->view, pv, frustumPlanes);
+
+	if (game->renderSun)
+	{
+		//vec3 sunDirection = quat::FromAxisAngle(vec3(0, 1, 3).normalized(), -(gameTime + 50) * 0.02f) * vec3(1, 0, 0);
+		RenderSun(&game->renderer, game->sunDirection);
+	}
 
 	mat4 guiPV = mat4::Orthographic(0, (float)app->width, 0, (float)app->height, -1, 1);
 	BeginSpriteRenderer(&game->guiRenderer, guiPV);
@@ -524,7 +562,7 @@ void GameRender()
 
 void GameShowFrame(SDL_GPUCommandBuffer* cmdBuffer)
 {
-	vec3 sunDirection = quat::FromAxisAngle(vec3(0, 1, 2).normalized(), -20 * 0.03f) * vec3(1, 0, 0);
+	//vec3 sunDirection = quat::FromAxisAngle(vec3(0, 1, 2).normalized(), -20 * 0.03f) * vec3(1, 0, 0);
 	//sunDirection.y = -fabsf(sunDirection.y - 0.2f) + 0.2f;
 	//sunDirection = vec3(-1, -0.025f, 0).normalized();
 	//sunDirection = vec3(0.5f, -1, -1).normalized();

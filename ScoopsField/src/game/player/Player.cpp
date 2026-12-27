@@ -249,8 +249,9 @@ void InitPlayer(Player* player, SDL_GPUCommandBuffer* cmdBuffer, vec3 position, 
 	SetRightWeapon(player, 0, GetItem(ITEM_KINGS_SWORD));
 	SetLeftWeapon(player, 0, GetItem(ITEM_WOODEN_SHIELD));
 	SwitchLoadout(player, 0);
-	SetRightWeapon(player, 1, GetItem(ITEM_DARKWOOD_STAFF));
-	SetRightWeapon(player, 2, GetItem(ITEM_SHORTBOW));
+	SetRightWeapon(player, 1, GetItem(ITEM_LONGSWORD));
+	//SetRightWeapon(player, 1, GetItem(ITEM_DARKWOOD_STAFF));
+	//SetRightWeapon(player, 2, GetItem(ITEM_SHORTBOW));
 }
 
 void DestroyPlayer(Player* player)
@@ -305,9 +306,7 @@ bool HitPlayer(Player* player, HitParams* hit, Entity* by)
 		{
 			if (by->type == ENTITY_TYPE_CREATURE)
 			{
-				Creature* creature = &by->creature;
-				vec3 force = quat::FromAxisAngle(vec3::Up, player->yaw) * vec3(0, 0, -1) * 15;
-				creature->impulseVelocity += force;
+				KnockbackCreature(&by->creature, quat::FromAxisAngle(vec3::Up, player->yaw) * vec3(0, 0, -1));
 			}
 		}
 		else
@@ -725,9 +724,15 @@ void UpdatePlayer(Player* player)
 		//if (!(GetCurrentAction(player) && GetCurrentAction(player)->lockPlayerRotation))
 		//	player->rotation = player->yaw;
 
+		vec3 actionMovement = vec3::Zero;
+		if (Action* currentAction = GetCurrentAction(player))
+		{
+			actionMovement += currentAction->actionMovement;
+		}
+
 		if (!(GetCurrentAction(player) && GetCurrentAction(player)->fullBodyAnim))
 		{
-			SourceMovement(player, player->rootMotion);
+			SourceMovement(player, actionMovement, player->rootMotion);
 			player->rootMotion = vec3::Zero;
 
 			player->cameraHeight = player->ducked ? CAMERA_HEIGHT_DUCKED :

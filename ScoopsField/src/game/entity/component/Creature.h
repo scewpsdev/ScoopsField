@@ -131,6 +131,7 @@ void InitCreature(Creature* creature, const char* model, float lookDirection, in
 void DestroyCreature(Creature* creature);
 
 bool HitCreature(Creature* creature, HitParams* hit, Entity* by);
+void KnockbackCreature(Creature* creature, vec3 direction);
 
 mat4 GetRightWeaponTransform(Creature* creature);
 

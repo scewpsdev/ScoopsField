@@ -170,6 +170,18 @@ void UpdateAttackAction(Action* action, Player* player)
 
 		action->moveSpeed = action->elapsedTime >= action->attack.attack->damageWindow.y ? 0.5f : 1.0f; // damage ? 0.5f : 1.0f;
 
+		if (action->attack.attack->damageWindow.y - action->attack.attack->damageWindow.x > 0)
+		{
+			float damageProgress = remap(action->elapsedTime, action->attack.attack->damageWindow.x, action->attack.attack->damageWindow.y, 0, 1) * 2;
+			float damageDuration = (action->attack.attack->damageWindow.y - action->attack.attack->damageWindow.x) * 0.5f;
+			float dashSpeed = damageProgress >= 0 && damageProgress <= 1 ? 1 : damageProgress > 1 ? max(2 - damageProgress, 0.0f) : 0; //SDL_sinf(damageProgress * PI);
+			// total distance moved = (-cos(x * a) + 1) / a
+			float totalDistanceMoved = damageDuration * 1.5f; //damageDuration / PI; //(-SDL_cosf(damageProgress * PI) + 1) / PI * damageDuration;
+			float dashDistance = 0.7f;
+			dashSpeed *= dashDistance / totalDistanceMoved;
+			action->actionMovement = vec3(0, 0, dashSpeed);
+		}
+
 		if (damage)
 		{
 			PhysicsHit hits[16];

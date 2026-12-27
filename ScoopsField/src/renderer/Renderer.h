@@ -110,6 +110,8 @@ struct Renderer
 	mat4 projectionInv, viewInv, pvInv;
 	mat4 lastProjection, lastView;
 	vec4 frustumPlanes[6];
+
+	bool renderSun;
 	vec3 sunDirection;
 
 	RenderTarget* gbuffer;

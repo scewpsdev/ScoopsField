@@ -16,6 +16,7 @@
 void InitCreature(Creature* creature, const char* model, float lookDirection, int health)
 {
 	creature->lookDirection = lookDirection;
+	creature->targetDirection = lookDirection;
 
 	creature->model = GetModel(model);
 
@@ -149,6 +150,8 @@ bool HitCreature(Creature* creature, HitParams* hit, Entity* by)
 	LoadParticleEffect(hitParticles, "effects/impact/spark.rfs", hit->position, quat::LookAt(hit->force, vec3::Up));
 	hitParticles->destroyOnFinish = true;
 
+	KnockbackCreature(creature, ((creature->position - by->position) * vec3(1, 0, 1)).normalized());
+
 	if (creature->health <= 0)
 	{
 		if (GetAnimationByName(creature->model, "death"))
@@ -203,6 +206,12 @@ bool HitCreature(Creature* creature, HitParams* hit, Entity* by)
 	}
 
 	return true;
+}
+
+void KnockbackCreature(Creature* creature, vec3 direction)
+{
+	vec3 force = direction * 10;
+	creature->impulseVelocity += force;
 }
 
 static bool UpperBodyAnimFilter(Node* node, void* userPtr)

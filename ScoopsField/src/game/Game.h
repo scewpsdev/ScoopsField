@@ -50,19 +50,6 @@ struct GameState
 
 	ItemDatabase items;
 
-	Player player;
-
-#define MAX_ENTITIES 256
-	Pool<Entity, MAX_ENTITIES> entities;
-
-	ParticleSystem particles;
-
-	mat4 playerSpawn;
-
-	Model mapModel;
-	Navmesh mapNavmesh;
-	RigidBody mapCollider;
-
 	Model cube;
 
 	Sound ambientSound;
@@ -99,8 +86,26 @@ struct GameState
 
 	Font* font;
 
+	/* map data */
+
+	Model mapModel;
+	Navmesh mapNavmesh;
+	RigidBody mapCollider;
+
+	mat4 playerSpawn;
+
+#define MAX_ENTITIES 256
+	Pool<Entity, MAX_ENTITIES> entities;
+
+	Player player;
+
+	ParticleSystem particles;
+
 	ReflectionProbe reflectionProbes[8];
 	int numReflectionProbes;
+
+	bool renderSun;
+	vec3 sunDirection;
 };
 
 

@@ -97,6 +97,7 @@ struct Action
 	bool fullBodyAnim;
 	bool lockPlayerRotation;
 	float followUpCancelTime;
+	vec3 actionMovement;
 
 	float duration;
 	//float speed;

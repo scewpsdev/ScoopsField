@@ -23,6 +23,7 @@ layout(std140, set = 3, binding = 0) uniform UniformBlock {
 
 #define probePosition_ params.xyz
 #define probeSize_ params2.xyz
+#define probeTransition params2.w
 #define cameraPosition params3.xyz
 };
 

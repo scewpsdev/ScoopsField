@@ -1001,7 +1001,7 @@ void ResizeRenderer(Renderer* renderer, int width, int height)
 	CreateBloomTargets(renderer, width / 2, height / 2);
 }
 
-void RendererBegin(Renderer* renderer, vec3 cameraPosition, quat cameraRotation, float near, float fov, float aspect, mat4 projection, mat4 view, mat4 pv, vec4 frustumPlanes[6], vec3 sunDirection)
+void RendererBegin(Renderer* renderer, vec3 cameraPosition, quat cameraRotation, float near, float fov, float aspect, mat4 projection, mat4 view, mat4 pv, vec4 frustumPlanes[6])
 {
 	renderer->cameraPosition = cameraPosition;
 	renderer->cameraRotation = cameraRotation;
@@ -1015,6 +1015,11 @@ void RendererBegin(Renderer* renderer, vec3 cameraPosition, quat cameraRotation,
 	renderer->viewInv = view.inverted();
 	renderer->pvInv = pv.inverted();
 	SDL_memcpy(renderer->frustumPlanes, frustumPlanes, sizeof(renderer->frustumPlanes));
+}
+
+void RenderSun(Renderer* renderer, vec3 sunDirection)
+{
+	renderer->renderSun = true;
 	renderer->sunDirection = sunDirection;
 }
 
@@ -1871,6 +1876,8 @@ void RendererShow(Renderer* renderer, SDL_GPUTexture* swapchain, SDL_GPUCommandB
 
 		SDL_EndGPURenderPass(renderPass);
 	}
+
+	renderer->renderSun = false;
 
 	renderer->lastProjection = renderer->projection;
 	renderer->lastView = renderer->view;
